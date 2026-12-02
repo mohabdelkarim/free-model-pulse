@@ -1,8 +1,40 @@
 {
-  "catalog_id": "57c35443a8b2",
-  "timestamp": "2026-11-27T20:31:08.478154+00:00",
+  "catalog_id": "675e5804b31d",
+  "timestamp": "2026-12-02T09:53:05.969195+00:00",
   "total_models": 10,
   "models": [
+    {
+      "model_id": "scaledown/toolcall:free",
+      "display_name": "ScaleDown: Toolcall (free)",
+      "canonical_family": "scaledown",
+      "context_length": 1000000,
+      "created": 1796133865,
+      "description": "Toolcall is a Constrained Decoding Model (CDM) from ScaleDown. ScaleDown Toolcall is constrained to the tools you supply, so it never generates text or content: it only returns the tool...",
+      "pricing": {
+        "prompt": "0",
+        "completion": "0"
+      },
+      "top_provider": {
+        "context_length": 1000000,
+        "max_completion_tokens": 900000,
+        "is_moderated": false
+      },
+      "supported_parameters": [
+        "tool_choice",
+        "tools"
+      ],
+      "architecture": {
+        "modality": "text->text",
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "tokenizer": "Other",
+        "instruct_type": null
+      }
+    },
     {
       "model_id": "baidu/ernie-5.5-flash-preview:free",
       "display_name": "Baidu: ERNIE-5.5-Flash-Preview (free)",
@@ -84,56 +116,6 @@
         "modality": "text->text",
         "input_modalities": [
           "text"
-        ],
-        "output_modalities": [
-          "text"
-        ],
-        "tokenizer": "Other",
-        "instruct_type": null
-      }
-    },
-    {
-      "model_id": "particle-ai/particle-1:free",
-      "display_name": "Particle AI: Particle-1 (free)",
-      "canonical_family": "particle-ai",
-      "context_length": 1048576,
-      "created": 1793207893,
-      "description": "Particle-1 is a token-efficient agentic coding model from Particle AI, post-trained on DeepSeek V4.1 Flash. It is suited for software engineering work such as terminal workflows, codebase changes, and data...",
-      "pricing": {
-        "prompt": "0",
-        "completion": "0"
-      },
-      "top_provider": {
-        "context_length": 1048576,
-        "max_completion_tokens": 943718,
-        "is_moderated": false
-      },
-      "supported_parameters": [
-        "frequency_penalty",
-        "include_reasoning",
-        "logprobs",
-        "max_tokens",
-        "min_p",
-        "presence_penalty",
-        "reasoning",
-        "reasoning_effort",
-        "repetition_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_k",
-        "top_logprobs",
-        "top_p"
-      ],
-      "architecture": {
-        "modality": "text+image->text",
-        "input_modalities": [
-          "text",
-          "image"
         ],
         "output_modalities": [
           "text"
