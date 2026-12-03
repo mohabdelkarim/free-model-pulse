@@ -1,8 +1,90 @@
 {
-  "catalog_id": "675e5804b31d",
-  "timestamp": "2026-12-02T09:53:05.969195+00:00",
-  "total_models": 10,
+  "catalog_id": "05ed2805a0fd",
+  "timestamp": "2026-12-03T14:15:41.382119+00:00",
+  "total_models": 12,
   "models": [
+    {
+      "model_id": "~recursive/flint-latest:free",
+      "display_name": "Recursive: Flint Latest (free)",
+      "canonical_family": "~recursive",
+      "context_length": 262144,
+      "created": 1796252847,
+      "description": "This model always redirects to the latest model in the Flint family.",
+      "pricing": {
+        "prompt": "0",
+        "completion": "0"
+      },
+      "top_provider": {
+        "context_length": 262144,
+        "max_completion_tokens": 235929,
+        "is_moderated": false
+      },
+      "supported_parameters": [
+        "include_reasoning",
+        "logprobs",
+        "max_tokens",
+        "reasoning",
+        "response_format",
+        "seed",
+        "stop",
+        "temperature",
+        "tools",
+        "top_logprobs",
+        "top_p"
+      ],
+      "architecture": {
+        "modality": "text->text",
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "tokenizer": "Router",
+        "instruct_type": null
+      }
+    },
+    {
+      "model_id": "recursive/flint-v1.1:free",
+      "display_name": "Recursive: Flint 1.1 (free)",
+      "canonical_family": "recursive",
+      "context_length": 262144,
+      "created": 1796248465,
+      "description": "Flint 1.1 is an open-weight mixture-of-experts model from Recursive, with about 2.5B active parameters out of 39.8B total, built for coding agents. It improves agentic coding, multi-turn tool use, and...",
+      "pricing": {
+        "prompt": "0",
+        "completion": "0"
+      },
+      "top_provider": {
+        "context_length": 262144,
+        "max_completion_tokens": 235929,
+        "is_moderated": false
+      },
+      "supported_parameters": [
+        "include_reasoning",
+        "logprobs",
+        "max_tokens",
+        "reasoning",
+        "response_format",
+        "seed",
+        "stop",
+        "temperature",
+        "tools",
+        "top_logprobs",
+        "top_p"
+      ],
+      "architecture": {
+        "modality": "text->text",
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "tokenizer": "Other",
+        "instruct_type": null
+      }
+    },
     {
       "model_id": "scaledown/toolcall:free",
       "display_name": "ScaleDown: Toolcall (free)",
@@ -125,38 +207,47 @@
       }
     },
     {
-      "model_id": "recursive/flint-v1.0:free",
-      "display_name": "Recursive: Flint (free)",
-      "canonical_family": "recursive",
-      "context_length": 262144,
-      "created": 1792622765,
-      "description": "Flint is an open-weight mixture-of-experts model from Recursive, with about 2.5B active parameters out of 40B total, built by Recursive's autoresearch system Eureka Machine for coding agents. It is suited...",
+      "model_id": "particle-ai/particle-1:free",
+      "display_name": "Particle AI: Particle-1 (free)",
+      "canonical_family": "particle-ai",
+      "context_length": 1048576,
+      "created": 1793207893,
+      "description": "Particle-1 is a token-efficient agentic coding model from Particle AI, post-trained on DeepSeek V4.1 Flash. It is suited for software engineering work such as terminal workflows, codebase changes, and data...",
       "pricing": {
         "prompt": "0",
         "completion": "0"
       },
       "top_provider": {
-        "context_length": 262144,
-        "max_completion_tokens": 235929,
+        "context_length": 1048576,
+        "max_completion_tokens": 943718,
         "is_moderated": false
       },
       "supported_parameters": [
+        "frequency_penalty",
         "include_reasoning",
         "logprobs",
         "max_tokens",
+        "min_p",
+        "presence_penalty",
         "reasoning",
+        "reasoning_effort",
+        "repetition_penalty",
         "response_format",
         "seed",
         "stop",
+        "structured_outputs",
         "temperature",
+        "tool_choice",
         "tools",
+        "top_k",
         "top_logprobs",
         "top_p"
       ],
       "architecture": {
-        "modality": "text->text",
+        "modality": "text+image->text",
         "input_modalities": [
-          "text"
+          "text",
+          "image"
         ],
         "output_modalities": [
           "text"
