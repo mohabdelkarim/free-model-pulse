@@ -1,8 +1,52 @@
 {
-  "catalog_id": "05ed2805a0fd",
-  "timestamp": "2026-12-03T14:15:41.382119+00:00",
+  "catalog_id": "8c3b9c65b538",
+  "timestamp": "2026-12-07T05:05:04.948037+00:00",
   "total_models": 12,
   "models": [
+    {
+      "model_id": "stealth/tinsel-alpha",
+      "display_name": "Tinsel Alpha",
+      "canonical_family": "stealth",
+      "context_length": 1048576,
+      "created": 1796352012,
+      "description": "Tinsel Alpha is a small model for high-volume coding and tool-use tasks. Use it for focused code edits, tool calls, and pulling key information from documents. In a larger workflow,...",
+      "pricing": {
+        "prompt": "0",
+        "completion": "0"
+      },
+      "top_provider": {
+        "context_length": 1048576,
+        "max_completion_tokens": 943718,
+        "is_moderated": false
+      },
+      "supported_parameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "architecture": {
+        "modality": "text+image+file+audio+video->text",
+        "input_modalities": [
+          "text",
+          "image",
+          "video",
+          "file",
+          "audio"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "tokenizer": "Other",
+        "instruct_type": null
+      }
+    },
     {
       "model_id": "~recursive/flint-latest:free",
       "display_name": "Recursive: Flint Latest (free)",
@@ -104,46 +148,6 @@
       "supported_parameters": [
         "tool_choice",
         "tools"
-      ],
-      "architecture": {
-        "modality": "text->text",
-        "input_modalities": [
-          "text"
-        ],
-        "output_modalities": [
-          "text"
-        ],
-        "tokenizer": "Other",
-        "instruct_type": null
-      }
-    },
-    {
-      "model_id": "baidu/ernie-5.5-flash-preview:free",
-      "display_name": "Baidu: ERNIE-5.5-Flash-Preview (free)",
-      "canonical_family": "baidu",
-      "context_length": 1024000,
-      "created": 1794333533,
-      "description": "ERNIE 5.5 Flash Preview is the latest foundation model in the ERNIE family, with comprehensive improvements in coding, agentic capabilities, knowledge work, and deep research. It has 280 billion total...",
-      "pricing": {
-        "prompt": "0",
-        "completion": "0"
-      },
-      "top_provider": {
-        "context_length": 1024000,
-        "max_completion_tokens": 921600,
-        "is_moderated": false
-      },
-      "supported_parameters": [
-        "include_reasoning",
-        "max_tokens",
-        "reasoning",
-        "reasoning_effort",
-        "response_format",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_p"
       ],
       "architecture": {
         "modality": "text->text",
