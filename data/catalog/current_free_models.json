@@ -1,7 +1,7 @@
 {
-  "catalog_id": "7503ef77c170",
-  "timestamp": "2026-12-08T22:52:48.545043+00:00",
-  "total_models": 12,
+  "catalog_id": "83b6b94ef3dd",
+  "timestamp": "2026-12-10T11:58:02.332695+00:00",
+  "total_models": 11,
   "models": [
     {
       "model_id": "meta/muse-ember-1.1:free",
@@ -205,57 +205,6 @@
         "modality": "text->text",
         "input_modalities": [
           "text"
-        ],
-        "output_modalities": [
-          "text"
-        ],
-        "tokenizer": "Other",
-        "instruct_type": null
-      }
-    },
-    {
-      "model_id": "particle-ai/particle-1:free",
-      "display_name": "Particle AI: Particle-1 (free)",
-      "canonical_family": "particle-ai",
-      "context_length": 1048576,
-      "created": 1793207893,
-      "description": "Particle-1 is a token-efficient agentic coding model from Particle AI, post-trained on DeepSeek V4.1 Flash. It is suited for software engineering work such as terminal workflows, codebase changes, and data...",
-      "pricing": {
-        "prompt": "0",
-        "completion": "0"
-      },
-      "top_provider": {
-        "context_length": 1048576,
-        "max_completion_tokens": 943718,
-        "is_moderated": false
-      },
-      "supported_parameters": [
-        "frequency_penalty",
-        "include_reasoning",
-        "logit_bias",
-        "logprobs",
-        "max_tokens",
-        "min_p",
-        "presence_penalty",
-        "reasoning",
-        "reasoning_effort",
-        "repetition_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_k",
-        "top_logprobs",
-        "top_p"
-      ],
-      "architecture": {
-        "modality": "text+image->text",
-        "input_modalities": [
-          "text",
-          "image"
         ],
         "output_modalities": [
           "text"
