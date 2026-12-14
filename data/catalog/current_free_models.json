@@ -1,7 +1,7 @@
 {
-  "catalog_id": "83b6b94ef3dd",
-  "timestamp": "2026-12-10T11:58:02.332695+00:00",
-  "total_models": 11,
+  "catalog_id": "58c3b3f46747",
+  "timestamp": "2026-12-14T11:27:53.387394+00:00",
+  "total_models": 13,
   "models": [
     {
       "model_id": "meta/muse-ember-1.1:free",
@@ -247,6 +247,100 @@
           "text",
           "image",
           "video"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "tokenizer": "Other",
+        "instruct_type": null
+      }
+    },
+    {
+      "model_id": "~z-ai/glm-latest:free",
+      "display_name": "Z.ai: GLM Latest (free)",
+      "canonical_family": "~z-ai",
+      "context_length": 1048576,
+      "created": 1787151053,
+      "description": "This model always redirects to the latest GLM model from Z.ai.",
+      "pricing": {
+        "prompt": "0",
+        "completion": "0"
+      },
+      "top_provider": {
+        "context_length": 1048576,
+        "max_completion_tokens": 943718,
+        "is_moderated": false
+      },
+      "supported_parameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "max_tokens",
+        "min_p",
+        "presence_penalty",
+        "reasoning",
+        "reasoning_effort",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_p"
+      ],
+      "architecture": {
+        "modality": "text->text",
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "tokenizer": "Router",
+        "instruct_type": null
+      }
+    },
+    {
+      "model_id": "z-ai/glm-5.3:free",
+      "display_name": "Z.ai: GLM 5.3 (free)",
+      "canonical_family": "z-ai",
+      "context_length": 1048576,
+      "created": 1787086655,
+      "description": "GLM-5.3 is a large-scale reasoning model from Z.ai, built for complex software engineering and long-horizon agent tasks. It supports text input and output with a 1M-token context window, and improves...",
+      "pricing": {
+        "prompt": "0",
+        "completion": "0"
+      },
+      "top_provider": {
+        "context_length": 1048576,
+        "max_completion_tokens": 943718,
+        "is_moderated": false
+      },
+      "supported_parameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "max_tokens",
+        "min_p",
+        "presence_penalty",
+        "reasoning",
+        "reasoning_effort",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_p"
+      ],
+      "architecture": {
+        "modality": "text->text",
+        "input_modalities": [
+          "text"
         ],
         "output_modalities": [
           "text"
