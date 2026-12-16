@@ -1,8 +1,40 @@
 {
-  "catalog_id": "58c3b3f46747",
-  "timestamp": "2026-12-14T11:27:53.387394+00:00",
-  "total_models": 13,
+  "catalog_id": "332c87c12a57",
+  "timestamp": "2026-12-16T05:26:44.399719+00:00",
+  "total_models": 14,
   "models": [
+    {
+      "model_id": "scaledown/toolcall-fast:free",
+      "display_name": "ScaleDown: Toolcall Fast (free)",
+      "canonical_family": "scaledown",
+      "context_length": 100000,
+      "created": 1797356898,
+      "description": "Toolcall-Fast is the same Constrained Decoding Model (CDM) as ScaleDown Toolcall, with input capped at 100k tokens so it responds with lower latency. It is constrained to the tools you...",
+      "pricing": {
+        "prompt": "0",
+        "completion": "0"
+      },
+      "top_provider": {
+        "context_length": 100000,
+        "max_completion_tokens": 90000,
+        "is_moderated": false
+      },
+      "supported_parameters": [
+        "tool_choice",
+        "tools"
+      ],
+      "architecture": {
+        "modality": "text->text",
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "tokenizer": "Other",
+        "instruct_type": null
+      }
+    },
     {
       "model_id": "meta/muse-ember-1.1:free",
       "display_name": "Meta: Muse Ember 1.1 (free)",
