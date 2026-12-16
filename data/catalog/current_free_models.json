@@ -1,7 +1,7 @@
 {
-  "catalog_id": "332c87c12a57",
-  "timestamp": "2026-12-16T05:26:44.399719+00:00",
-  "total_models": 14,
+  "catalog_id": "32d608bcb560",
+  "timestamp": "2026-12-16T10:31:23.600683+00:00",
+  "total_models": 13,
   "models": [
     {
       "model_id": "scaledown/toolcall-fast:free",
@@ -27,53 +27,6 @@
         "modality": "text->text",
         "input_modalities": [
           "text"
-        ],
-        "output_modalities": [
-          "text"
-        ],
-        "tokenizer": "Other",
-        "instruct_type": null
-      }
-    },
-    {
-      "model_id": "meta/muse-ember-1.1:free",
-      "display_name": "Meta: Muse Ember 1.1 (free)",
-      "canonical_family": "meta",
-      "context_length": 1048576,
-      "created": 1796741635,
-      "description": "Muse Ember 1.1 is a lightweight execution model from Meta and the successor to [Muse Ember](/meta/muse-ember). It is suited for high-volume coding and agent work, such as coding subtasks, document...",
-      "pricing": {
-        "prompt": "0",
-        "completion": "0"
-      },
-      "top_provider": {
-        "context_length": 1048576,
-        "max_completion_tokens": 524288,
-        "is_moderated": false
-      },
-      "supported_parameters": [
-        "include_reasoning",
-        "max_tokens",
-        "reasoning",
-        "reasoning_effort",
-        "repetition_penalty",
-        "response_format",
-        "seed",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_k",
-        "top_p"
-      ],
-      "architecture": {
-        "modality": "text+image+file+audio+video->text",
-        "input_modalities": [
-          "text",
-          "image",
-          "video",
-          "file",
-          "audio"
         ],
         "output_modalities": [
           "text"
