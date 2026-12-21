@@ -1,8 +1,51 @@
 {
-  "catalog_id": "32d608bcb560",
-  "timestamp": "2026-12-16T10:31:23.600683+00:00",
-  "total_models": 13,
+  "catalog_id": "64f56408fe30",
+  "timestamp": "2026-12-21T03:01:07.232755+00:00",
+  "total_models": 14,
   "models": [
+    {
+      "model_id": "prime-intellect/intellect-4:free",
+      "display_name": "Prime Intellect: INTELLECT-4 (free)",
+      "canonical_family": "prime-intellect",
+      "context_length": 1048576,
+      "created": 1797646072,
+      "description": "INTELLECT-4 is a 284B-parameter Mixture-of-Experts model (13B active) from Prime Intellect, post-trained from DeepSeek-V4-Flash-Base for long-running agentic work. It is trained as a recursive language model: it acts by writing...",
+      "pricing": {
+        "prompt": "0",
+        "completion": "0"
+      },
+      "top_provider": {
+        "context_length": 1048576,
+        "max_completion_tokens": 131072,
+        "is_moderated": false
+      },
+      "supported_parameters": [
+        "include_reasoning",
+        "logprobs",
+        "max_tokens",
+        "parallel_tool_calls",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_logprobs",
+        "top_p"
+      ],
+      "architecture": {
+        "modality": "text->text",
+        "input_modalities": [
+          "text"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "tokenizer": "Other",
+        "instruct_type": null
+      }
+    },
     {
       "model_id": "scaledown/toolcall-fast:free",
       "display_name": "ScaleDown: Toolcall Fast (free)",
