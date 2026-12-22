@@ -19,7 +19,7 @@ Every free model is tested each weekday through the public API: how often it ans
 ## 📊 Leaderboard
 
 <!-- LEADERBOARD_START -->
-> Last updated **2026 Dec 22 17:47 UTC**. Last 30 days, current free catalog only. Models with fewer than 5 attempts show as `new`.
+> Last updated **2026 Dec 22 17:48 UTC**. Last 30 days, current free catalog only. Models with fewer than 5 attempts show as `new`.
 
 | # | Model | Answered | Success | Rate limited | Correct | First token | Total time | Output tok/s | Attempts |
 |---|-------|---------:|--------:|-------------:|--------:|------------:|-----------:|-------------:|---------:|
