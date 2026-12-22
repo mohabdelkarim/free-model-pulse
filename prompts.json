@@ -1,6 +1,16 @@
 {
-  "version": "1.0.0",
+  "version": "2.0.0",
   "prompts": [
+    {
+      "id": "count_and_sum",
+      "category": "speed",
+      "description": "Long enough to measure generation speed, with a checkable answer",
+      "text": "List the integers from 1 to 60 in order, separated by commas. Then, on a new line, write SUM= followed by their total. Output nothing else.",
+      "expect": [
+        "57\\s*,\\s*58\\s*,\\s*59\\s*,\\s*60",
+        "SUM\\s*=\\s*\\**\\s*1,?830"
+      ]
+    },
     {
       "id": "reasoning_simple",
       "category": "reasoning",
@@ -38,5 +48,5 @@
       "text": "Summarize the following text in exactly one sentence: The quick brown fox jumps over the lazy dog. This classic pangram contains every letter of the English alphabet at least once. It is frequently used in typography to display font samples."
     }
   ],
-  "default_prompt_id": "reasoning_simple"
+  "default_prompt_id": "count_and_sum"
 }

@@ -9,6 +9,8 @@ Records results to append-only CSV raw datasets.
 import hashlib
 import json
 import os
+import re
+import sys
 import time
 from typing import Optional
 
@@ -37,6 +39,8 @@ REQUEST_TIMEOUT = int(os.getenv("BENCHMARK_TIMEOUT_SEC", "120"))
 MAX_RETRIES = int(os.getenv("BENCHMARK_MAX_RETRIES", "3"))
 RETRY_DELAY_BASE = 2
 MAX_RETRY_DELAY = 60
+# Reasoning models spend tokens before they answer, so leave room.
+MAX_OUTPUT_TOKENS = 2048
 RETRY_BUDGET_SEC = 300
 
 # Delay between models inside a batch
@@ -68,7 +72,7 @@ def get_api_headers() -> dict:
     site_email = os.getenv("OPENROUTER_SITE_EMAIL")
     if site_url:
         headers["HTTP-Referer"] = site_url
-    if site_email:
+    if site_url or site_email:
         headers["X-Title"] = "Free Model Pulse"
     return headers
 
@@ -108,35 +112,118 @@ def classify_http_failure(status_code: int, body: str) -> str:
     return "error"
 
 
+def parse_rate_limit(body: str) -> str:
+    """Return who rate limited us, from an OpenRouter 429 body ('' when unknown)."""
+    try:
+        error = json.loads(body).get("error") or {}
+        meta = error.get("metadata") or {}
+    except (ValueError, AttributeError, TypeError):
+        return ""
+    source = meta.get("limit_source") or meta.get("provider_name") or ""
+    message = str(error.get("message") or "")
+    if not source and "free-models-per" in message:
+        source = "openrouter_free_tier"
+    return str(source)[:80]
+
+
+def rate_limit_result(source: str, latency: float) -> dict:
+    """A limit on our own account is our problem (quota). Anything else counts against availability."""
+    ours = source.startswith("openrouter_free_tier")
+    return {
+        "status": "quota" if ours else "rate_limited",
+        "error_message": f"429: Rate limited after {MAX_RETRIES} attempts",
+        "rate_limit_source": sanitize_error_message(source, max_len=80),
+        "latency_sec": round(latency, 3),
+    }
+
+
+class AttemptTimeout(Exception):
+    pass
+
+
+def read_stream(response, started: float, timeout: int) -> dict:
+    """Collect a streamed chat completion and time the first token."""
+    content: list[str] = []
+    out: dict = {"usage": {}, "finish_reason": "", "response_id": "", "ttft": None, "error": None}
+    for raw in response.iter_lines(chunk_size=None):
+        # requests' timeout only limits silence; this limits the whole answer.
+        if time.time() - started > timeout:
+            raise AttemptTimeout
+        line = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+        if not line.startswith("data:"):
+            continue  # SSE comments such as ": OPENROUTER PROCESSING"
+        data = line[5:].strip()
+        if data == "[DONE]":
+            break
+        try:
+            chunk = json.loads(data)
+        except ValueError:
+            continue
+        if chunk.get("error"):
+            out["error"] = chunk["error"]
+            break
+        out["response_id"] = chunk.get("id") or out["response_id"]
+        out["usage"] = chunk.get("usage") or out["usage"]
+        for choice in chunk.get("choices") or []:
+            delta = choice.get("delta") or {}
+            if out["ttft"] is None and (delta.get("content") or delta.get("reasoning")):
+                out["ttft"] = time.time() - started
+            if delta.get("content"):
+                content.append(delta["content"])
+            out["finish_reason"] = choice.get("finish_reason") or out["finish_reason"]
+    out["content"] = "".join(content)
+    return out
+
+
+def check_answer(content: str, expect: Optional[list]) -> str:
+    """'1' or '0' when the prompt defines what a correct answer contains, else ''."""
+    if not expect:
+        return ""
+    return "1" if all(re.search(pattern, content) for pattern in expect) else "0"
+
+
 def benchmark_single_model(
     model_id: str,
     prompt_text: str,
     prompt_version: str,
-    timeout: int = REQUEST_TIMEOUT
+    timeout: int = REQUEST_TIMEOUT,
+    expect: Optional[list] = None,
 ) -> dict:
     headers = get_api_headers()
 
     payload = {
         "model": model_id,
         "messages": [{"role": "user", "content": prompt_text}],
-        "max_tokens": 512,
+        "max_tokens": MAX_OUTPUT_TOKENS,
+        "stream": True,
+        "usage": {"include": True},
     }
 
     budget_start = time.time()
-    last_error = None
     last_attempt_latency = 0.0
+
+    def failure(status: str, message: str, latency: float) -> dict:
+        return {
+            "status": status,
+            "error_message": sanitize_error_message(message),
+            "latency_sec": round(latency, 3),
+        }
+
+    def backoff(attempt: int, why: str, retry_after: Optional[int] = None) -> bool:
+        """Sleep before another attempt. False when there are no attempts left."""
+        if attempt >= MAX_RETRIES - 1:
+            return False
+        delay = compute_backoff_delay(attempt, retry_after)
+        LOG.warning("[%s] %s. Attempt %d/%d. Waiting %.1fs", model_id, why, attempt + 1, MAX_RETRIES, delay)
+        time.sleep(delay)
+        return True
 
     for attempt in range(MAX_RETRIES):
         wall_elapsed = time.time() - budget_start
         if wall_elapsed >= RETRY_BUDGET_SEC:
             LOG.warning("Retry budget exhausted for %s after %.1fs", model_id, wall_elapsed)
-            return {
-                "status": "error",
-                "error_message": sanitize_error_message(
-                    f"Retry budget exhausted after {wall_elapsed:.1f}s"
-                ),
-                "latency_sec": round(last_attempt_latency or wall_elapsed, 3),
-            }
+            return failure("timeout", f"Retry budget exhausted after {wall_elapsed:.1f}s",
+                           last_attempt_latency or wall_elapsed)
 
         attempt_start = time.time()
         try:
@@ -144,144 +231,80 @@ def benchmark_single_model(
                 OPENROUTER_API_URL,
                 headers=headers,
                 json=payload,
-                timeout=timeout
+                timeout=timeout,
+                stream=True,
             )
+            code = response.status_code
 
+            if code == 200:
+                data = read_stream(response, attempt_start, timeout)
             # Latency is the final attempt only (retries/backoff excluded).
-            elapsed_time = time.time() - attempt_start
-            last_attempt_latency = elapsed_time
-            body_preview = response.text[:300]
+            elapsed = time.time() - attempt_start
+            last_attempt_latency = elapsed
 
-            # Non-retryable errors (403, 401, 404, etc.) — skip immediately, no retry
-            if response.status_code in NON_RETRYABLE_STATUSES:
-                status = classify_http_failure(response.status_code, body_preview)
-                LOG.warning("[%s] Non-retryable HTTP %d (%s) — skipping. Body: %s",
-                            model_id, response.status_code, status,
-                            sanitize_error_message(body_preview, max_len=120))
-                return {
-                    "status": status,
-                    "error_message": sanitize_error_message(
-                        f"HTTP {response.status_code} (non-retryable): {body_preview}"
-                    ),
-                    "latency_sec": round(elapsed_time, 3),
-                }
+            if code != 200:
+                body = response.text
+                if code == 429:
+                    retry_after = safe_int(response.headers.get("Retry-After"))
+                    if backoff(attempt, "Rate limited", retry_after):
+                        continue
+                    return rate_limit_result(parse_rate_limit(body), elapsed)
+                if is_retryable_status(code):
+                    if backoff(attempt, f"Server error {code}"):
+                        continue
+                    return failure("error", f"Server error {code} after {MAX_RETRIES} attempts", elapsed)
+                return failure(classify_http_failure(code, body[:300]), f"HTTP {code}: {body[:300]}", elapsed)
 
-            if response.status_code == 429:
-                retry_after = int(response.headers.get("Retry-After", 0))
-                delay = compute_backoff_delay(attempt, retry_after)
-                LOG.warning("[%s] Rate limited. Attempt %d/%d. Waiting %.1fs",
-                            model_id, attempt + 1, MAX_RETRIES, delay)
-                if attempt < MAX_RETRIES - 1:
-                    time.sleep(delay)
-                    continue
-                # Return with a clear 429 marker so the circuit breaker can detect it
-                return {
-                    "status": "error",
-                    "error_message": f"429: Rate limited after {MAX_RETRIES} attempts",
-                    "latency_sec": round(elapsed_time, 3),
-                }
+            if data["error"]:
+                error = data["error"]
+                if safe_int(error.get("code")) == 429:
+                    if backoff(attempt, "Rate limited mid-stream"):
+                        continue
+                    return rate_limit_result(parse_rate_limit(json.dumps({"error": error})), elapsed)
+                return failure("error", f"Stream error: {error.get('message', 'unknown')}", elapsed)
 
-            if is_retryable_status(response.status_code):
-                delay = compute_backoff_delay(attempt)
-                LOG.warning("[%s] Server error %d. Attempt %d/%d. Waiting %.1fs",
-                            model_id, response.status_code, attempt + 1, MAX_RETRIES, delay)
-                if attempt < MAX_RETRIES - 1:
-                    time.sleep(delay)
-                    continue
-                return {
-                    "status": "error",
-                    "error_message": f"Server error {response.status_code} after {MAX_RETRIES} attempts",
-                    "latency_sec": round(elapsed_time, 3),
-                }
+            if not data["content"].strip():
+                return failure("error", f"Empty response (finish_reason={data['finish_reason'] or 'unknown'})", elapsed)
 
-            if response.status_code != 200:
-                status = classify_http_failure(response.status_code, body_preview)
-                return {
-                    "status": status,
-                    "error_message": sanitize_error_message(
-                        f"HTTP {response.status_code}: {body_preview}"
-                    ),
-                    "latency_sec": round(elapsed_time, 3),
-                }
-
-            data = response.json()
-
-            if "choices" not in data or not data["choices"]:
-                return {
-                    "status": "error",
-                    "error_message": "Empty or malformed response: no choices",
-                    "latency_sec": round(elapsed_time, 3),
-                }
-
-            usage = data.get("usage", {})
-            choice = data.get("choices", [{}])[0]
-
-            finish_reason = choice.get("finish_reason", "unknown")
-            if isinstance(finish_reason, dict):
-                finish_reason = finish_reason.get("reason", "unknown")
-
-            LOG.debug("[%s] Success - Latency: %.3fs, Tokens: %s",
-                      model_id, elapsed_time, usage.get("total_tokens", "N/A"))
-
+            usage = data["usage"]
+            prompt_details = usage.get("prompt_tokens_details") or {}
+            completion_details = usage.get("completion_tokens_details") or {}
             return {
                 "status": "success",
-                "latency_sec": round(elapsed_time, 3),
+                "latency_sec": round(elapsed, 3),
+                "ttft_sec": round(data["ttft"], 3) if data["ttft"] is not None else "",
+                "answer_ok": check_answer(data["content"], expect),
                 "prompt_tokens": safe_int(usage.get("prompt_tokens")),
                 "completion_tokens": safe_int(usage.get("completion_tokens")),
                 "total_tokens": safe_int(usage.get("total_tokens")),
-                "cached_tokens": usage.get("cached_tokens"),
-                "cache_write_tokens": usage.get("cache_write_tokens"),
-                "reasoning_tokens": usage.get("reasoning_tokens"),
-                "cost": safe_float(data.get("cost")),
-                "finish_reason": finish_reason,
-                "response_id": data.get("id"),
+                "cached_tokens": prompt_details.get("cached_tokens"),
+                "cache_write_tokens": prompt_details.get("cache_write_tokens"),
+                "reasoning_tokens": completion_details.get("reasoning_tokens"),
+                "cost": safe_float(usage.get("cost")),
+                "finish_reason": data["finish_reason"] or "unknown",
+                "response_id": data["response_id"],
             }
 
-        except requests.exceptions.Timeout:
-            elapsed_time = time.time() - attempt_start
-            last_attempt_latency = elapsed_time
-            LOG.warning("[%s] Timeout after %.1fs. Attempt %d/%d",
-                        model_id, elapsed_time, attempt + 1, MAX_RETRIES)
-            if attempt < MAX_RETRIES - 1:
-                delay = compute_backoff_delay(attempt)
-                time.sleep(delay)
+        except (requests.exceptions.Timeout, AttemptTimeout):
+            elapsed = time.time() - attempt_start
+            last_attempt_latency = elapsed
+            if backoff(attempt, f"Timeout after {elapsed:.1f}s"):
                 continue
-            return {
-                "status": "timeout",
-                "error_message": f"Request timed out after {timeout}s",
-                "latency_sec": round(elapsed_time, 3),
-            }
+            return failure("timeout", f"Request timed out after {timeout}s", elapsed)
 
         except requests.exceptions.ConnectionError as e:
-            elapsed_time = time.time() - attempt_start
-            last_attempt_latency = elapsed_time
-            LOG.warning("[%s] Connection error: %s. Attempt %d/%d",
-                        model_id, str(e)[:100], attempt + 1, MAX_RETRIES)
-            if attempt < MAX_RETRIES - 1:
-                delay = compute_backoff_delay(attempt)
-                time.sleep(delay)
+            elapsed = time.time() - attempt_start
+            last_attempt_latency = elapsed
+            if backoff(attempt, f"Connection error: {str(e)[:100]}"):
                 continue
-            return {
-                "status": "error",
-                "error_message": sanitize_error_message(f"Connection error: {str(e)}"),
-                "latency_sec": round(elapsed_time, 3),
-            }
+            return failure("error", f"Connection error: {e}", elapsed)
 
         except requests.exceptions.RequestException as e:
-            elapsed_time = time.time() - attempt_start
-            last_attempt_latency = elapsed_time
+            elapsed = time.time() - attempt_start
             LOG.error("[%s] Request failed: %s", model_id, str(e)[:200])
-            return {
-                "status": "error",
-                "error_message": sanitize_error_message(str(e)),
-                "latency_sec": round(elapsed_time, 3),
-            }
+            return failure("error", str(e), elapsed)
 
-    return {
-        "status": "error",
-        "error_message": sanitize_error_message(last_error or "Max retries exceeded"),
-        "latency_sec": round(last_attempt_latency, 3),
-    }
+    return failure("error", "Max retries exceeded", last_attempt_latency)
 
 
 def run_benchmark(
@@ -359,14 +382,14 @@ def run_benchmark(
         completed += 1
         LOG.info("[%d/%d] Testing %s...", completed, total_tests, model_id)
 
-        result = benchmark_single_model(model_id, prompt_text, prompt_version)
+        result = benchmark_single_model(model_id, prompt_text, prompt_version, expect=prompt.get("expect"))
 
         # --- Circuit breaker: detect account-level 429 throttle ---
         # Reset ONLY on genuine success; non-429 errors (404, timeout, 5xx) don't clear
         # the counter so a single passing model can't mask an ongoing rate-limit storm.
         error_msg = result.get("error_message", "")
         status = result.get("status", "error")
-        is_429 = status in ("error", "timeout") and "429" in error_msg
+        is_429 = status == "rate_limited" or (status in ("error", "timeout") and "429" in error_msg)
         is_success = status == "success"
 
         if is_429:
@@ -411,6 +434,10 @@ def run_benchmark(
             "cache_write_tokens": result.get("cache_write_tokens", ""),
             "reasoning_tokens": result.get("reasoning_tokens", ""),
             "cost": result.get("cost", ""),
+            "prompt_id": prompt_id,
+            "ttft_sec": result.get("ttft_sec", ""),
+            "answer_ok": result.get("answer_ok", ""),
+            "rate_limit_source": result.get("rate_limit_source", ""),
         }
 
         append_csv_row(BENCHMARK_RUNS_FILE, row, columns=BENCHMARK_CSV_COLUMNS)
@@ -557,6 +584,10 @@ def main():
         )
 
     print(json.dumps(result, indent=2))
+    # A broken key or a missing catalog must turn the CI run red.
+    tests = result.get("total_tests", 0)
+    if not result.get("success") or (tests and result.get("infra_failed") == tests):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

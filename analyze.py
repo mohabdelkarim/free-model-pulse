@@ -15,6 +15,7 @@ import csv
 import json
 import re
 import statistics
+import sys
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -24,10 +25,9 @@ from common import (
     BENCHMARK_RUNS_FILE,
     INDEX_COLUMNS,
     INFRA_STATUSES,
-    MODEL_FAILURE_STATUSES,
     MODEL_INDEX_FILE,
     get_logger,
-    html_escape,
+    load_prompts,
     now_iso,
     read_csv,
     safe_float,
@@ -35,10 +35,16 @@ from common import (
     sanitize_error_message,
     setup_logging,
 )
+from pages import render_site
 
 LOG = get_logger("analyze")
 
 MODEL_INDEX_FIELDS = list(INDEX_COLUMNS)
+
+WINDOW_DAYS = 30
+# Fewer attempts than this and a model is listed, but not ranked.
+MIN_SAMPLE = 5
+RECENT_RUNS = 20
 
 
 def compute_percentile(values: list[float], percentile: float) -> float:
@@ -76,162 +82,134 @@ def filter_rows_by_window(rows: list[dict], window_days: int | None) -> list[dic
     return kept
 
 
+def effective_status(row: dict) -> str:
+    """Rows written before v2 stored rate limits as plain errors."""
+    status = (row.get("status") or "").strip()
+    if status == "error" and (row.get("error_message") or "").startswith("429"):
+        return "rate_limited"
+    return status
+
+
+def _major(row: dict) -> int:
+    return safe_int((row.get("prompt_version") or "0").split(".")[0])
+
+
+def speed_rows_filter(rows: list[dict]):
+    """Only compare timings measured with the newest default prompt."""
+    newest = max((_major(r) for r in rows), default=0)
+    default_id = load_prompts().get("default_prompt_id")
+
+    def comparable(row: dict) -> bool:
+        return _major(row) == newest and (row.get("prompt_id") or default_id) == default_id
+
+    return comparable
+
+
 def aggregate_model_metrics(
     rows: list[dict],
     min_runs: int = 1,
 ) -> list[dict]:
-    model_data: dict = defaultdict(lambda: {
-        "successes": 0,
-        "failures": 0,
-        "infra": 0,
-        "latencies": [],
-        "prompt_tokens": [],
-        "completion_tokens": [],
-        "total_tokens": [],
-        "tokens_per_sec": [],
-        "costs": [],
-        "timestamps": [],
-        "run_ids_seen": set(),
-    })
-
+    grouped: dict = defaultdict(list)
     all_run_ids: set = set()
-
     for row in rows:
         model_id = (row.get("model_id") or "").strip()
         if not model_id:
             continue
+        if row.get("run_id"):
+            all_run_ids.add(row["run_id"])
+        grouped[model_id].append(row)
 
-        run_id = (row.get("run_id") or "").strip()
-        if run_id:
-            all_run_ids.add(run_id)
-
-        entry = model_data[model_id]
-        entry["model_id"] = model_id
-        entry["canonical_family"] = row.get("canonical_family", "unknown")
-        entry["display_name"] = row.get("display_name", model_id)
-        entry["context_length"] = row.get("context_length")
-
-        if run_id:
-            entry["run_ids_seen"].add(run_id)
-
-        status = (row.get("status") or "").strip()
-        timestamp = row.get("timestamp_utc", "")
-
-        if status in INFRA_STATUSES:
-            entry["infra"] += 1
-            if timestamp:
-                entry["timestamps"].append(timestamp)
-            continue
-
-        if status == "success":
-            entry["successes"] += 1
-
-            latency = safe_float(row.get("latency_sec"))
-            prompt_toks = safe_int(row.get("prompt_tokens"))
-            completion_toks = safe_int(row.get("completion_tokens"))
-            total_toks = safe_int(row.get("total_tokens"))
-
-            if latency > 0:
-                entry["latencies"].append(latency)
-                if total_toks > 0:
-                    entry["tokens_per_sec"].append(total_toks / latency)
-
-            if prompt_toks > 0:
-                entry["prompt_tokens"].append(prompt_toks)
-            if completion_toks > 0:
-                entry["completion_tokens"].append(completion_toks)
-            if total_toks > 0:
-                entry["total_tokens"].append(total_toks)
-
-            cost = safe_float(row.get("cost"))
-            if cost >= 0:
-                entry["costs"].append(cost)
-
-            if timestamp:
-                entry["timestamps"].append(timestamp)
-        elif status in MODEL_FAILURE_STATUSES or status:
-            # Unknown statuses count as model failures so they stay visible.
-            entry["failures"] += 1
-            if timestamp:
-                entry["timestamps"].append(timestamp)
-
-    total_unique_runs = len(all_run_ids) if all_run_ids else 1
-
+    comparable = speed_rows_filter(rows)
     aggregated = []
-    for model_id, data in model_data.items():
-        scored_runs = data["successes"] + data["failures"]
-        total_runs = scored_runs + data["infra"]
-        if total_runs < min_runs:
+    for model_id, model_rows in grouped.items():
+        if len(model_rows) < min_runs:
             continue
 
-        latencies = data["latencies"]
-        costs = data["costs"]
+        statuses = [effective_status(r) for r in model_rows]
+        successes = statuses.count("success")
+        rate_limited = statuses.count("rate_limited")
+        infra = sum(1 for s in statuses if s in INFRA_STATUSES)
+        # Unknown statuses count as model failures so they stay visible.
+        failures = len(statuses) - successes - rate_limited - infra
 
-        timestamps = sorted(data["timestamps"])
-        first_seen = timestamps[0] if timestamps else None
-        last_seen = timestamps[-1] if timestamps else None
+        ok = [r for r, s in zip(model_rows, statuses) if s == "success"]
+        timed = [r for r in ok if comparable(r) and safe_float(r.get("latency_sec")) > 0]
+        latencies = [safe_float(r["latency_sec"]) for r in timed]
+        ttfts = [safe_float(r.get("ttft_sec")) for r in timed if safe_float(r.get("ttft_sec")) > 0]
+        tps = [safe_int(r.get("completion_tokens")) / safe_float(r["latency_sec"])
+               for r in timed if safe_int(r.get("completion_tokens")) > 0]
+        checked = [r["answer_ok"] for r in ok if str(r.get("answer_ok", "")) in ("0", "1")]
+        costs = [safe_float(r.get("cost")) for r in ok]
 
-        runs_seen = len(data["run_ids_seen"])
-        availability = round(runs_seen / total_unique_runs, 4) if total_unique_runs > 0 else None
+        def token_avg(column: str):
+            values = [safe_int(r.get(column)) for r in ok if safe_int(r.get(column)) > 0]
+            return round(statistics.mean(values)) if values else None
 
-        if scored_runs > 0:
-            success_rate = round(data["successes"] / scored_runs, 4)
-            error_rate = round(data["failures"] / scored_runs, 4)
-        else:
-            success_rate = None
-            error_rate = None
+        def ratio(part: int, whole: int):
+            return round(part / whole, 4) if whole else None
 
-        agg = {
+        timestamps = sorted(r["timestamp_utc"] for r in model_rows if r.get("timestamp_utc"))
+        latest = model_rows[-1]
+        run_ids = {r["run_id"] for r in model_rows if r.get("run_id")}
+
+        aggregated.append({
             "model_id": model_id,
-            "display_name": data["display_name"],
-            "canonical_family": data["canonical_family"],
-            "context_length": data.get("context_length"),
-            "total_runs": total_runs,
-            "successful_runs": data["successes"],
-            "failed_runs": data["failures"],
-            "infra_runs": data["infra"],
-            "success_rate": success_rate,
-            "error_rate": error_rate,
-            "availability": availability,
+            "display_name": latest.get("display_name") or model_id,
+            "canonical_family": latest.get("canonical_family", "unknown"),
+            "context_length": latest.get("context_length"),
+            "total_runs": len(model_rows),
+            "successful_runs": successes,
+            "failed_runs": failures,
+            "rate_limited_runs": rate_limited,
+            "infra_runs": infra,
+            # Success: did the model answer when it was not rate limited?
+            "success_rate": ratio(successes, successes + failures),
+            "error_rate": ratio(failures, successes + failures),
+            "rate_limited_rate": ratio(rate_limited, successes + failures + rate_limited),
+            # Answered: what a free key actually experiences. Used for ranking.
+            "answered_rate": ratio(successes, successes + failures + rate_limited),
+            "correct_rate": ratio(checked.count("1"), len(checked)),
+            "ttft_sec_median": round(statistics.median(ttfts), 3) if ttfts else None,
+            "availability": ratio(len(run_ids), len(all_run_ids)),
             "latency_sec_avg": round(statistics.mean(latencies), 3) if latencies else None,
             "latency_sec_median": round(statistics.median(latencies), 3) if latencies else None,
             "latency_sec_p95": round(compute_percentile(latencies, 95), 3) if latencies else None,
             "latency_sec_min": round(min(latencies), 3) if latencies else None,
             "latency_sec_max": round(max(latencies), 3) if latencies else None,
-            "prompt_tokens_avg": round(statistics.mean(data["prompt_tokens"])) if data["prompt_tokens"] else None,
-            "completion_tokens_avg": round(statistics.mean(data["completion_tokens"])) if data["completion_tokens"] else None,
-            "total_tokens_avg": round(statistics.mean(data["total_tokens"])) if data["total_tokens"] else None,
-            "tokens_per_sec_avg": round(statistics.mean(data["tokens_per_sec"]), 2) if data["tokens_per_sec"] else None,
+            "prompt_tokens_avg": token_avg("prompt_tokens"),
+            "completion_tokens_avg": token_avg("completion_tokens"),
+            "total_tokens_avg": token_avg("total_tokens"),
+            "tokens_per_sec_avg": round(statistics.median(tps), 2) if tps else None,
             "cost_avg": round(statistics.mean(costs), 8) if costs else 0.0,
             "cost_total": round(sum(costs), 8) if costs else 0.0,
-            "first_seen": first_seen,
-            "last_seen": last_seen,
-        }
-        aggregated.append(agg)
+            "first_seen": timestamps[0] if timestamps else None,
+            "last_seen": timestamps[-1] if timestamps else None,
+        })
 
     aggregated.sort(key=_sort_key)
     return aggregated
 
 
+def _number(value, default: float) -> float:
+    return default if value in (None, "") else safe_float(value, default)
+
+
+def _sample_size(row: dict) -> int:
+    return sum(safe_int(row.get(k)) for k in ("successful_runs", "failed_runs", "rate_limited_runs"))
+
+
 def _sort_key(row: dict) -> tuple:
-    try:
-        sr = row.get("success_rate")
-        sr_val = float(sr) if sr is not None and sr != "" else -1.0
-    except (TypeError, ValueError):
-        sr_val = -1.0
-    try:
-        lat = row.get("latency_sec_median")
-        lat_val = float(lat) if lat is not None and lat != "" else 9999.0
-    except (TypeError, ValueError):
-        lat_val = 9999.0
-    try:
-        runs = int(float(row.get("successful_runs") or 0))
-    except (TypeError, ValueError):
-        runs = 0
-    return (-sr_val, lat_val, -runs)
+    answered = row.get("answered_rate")
+    if answered in (None, ""):
+        answered = row.get("success_rate")
+    return (
+        -_number(answered, -1.0),
+        _number(row.get("latency_sec_median"), 9999.0),
+        -safe_int(row.get("successful_runs")),
+    )
 
 
-def generate_model_index(min_runs: int = 1, window_days: int | None = None) -> dict:
+def generate_model_index(min_runs: int = 1, window_days: int | None = WINDOW_DAYS) -> dict:
     LOG.info("Loading benchmark data...")
     rows = read_csv(BENCHMARK_RUNS_FILE)
     LOG.info("Loaded %d benchmark records", len(rows))
@@ -333,91 +311,24 @@ def _load_catalog() -> dict:
 
 
 def _sort_leaderboard_rows(rows: list[dict]) -> list[dict]:
-    return sorted(rows, key=_sort_key)
+    """Ranked models first; models without enough attempts go last."""
+    return sorted(rows, key=lambda r: (_sample_size(r) < MIN_SAMPLE, *_sort_key(r)))
 
 
-def _fmt_context(r: dict, cat: dict) -> str:
-    ctx_raw = r.get("context_length") or cat.get("context_length")
-    if not ctx_raw:
-        return "?"
-    try:
-        ctx_val = int(float(ctx_raw))
-        return f"{ctx_val // 1000}k" if ctx_val >= 1000 else str(ctx_val)
-    except (TypeError, ValueError):
-        return "?"
+def recent_outcomes(rows: list[dict], limit: int = RECENT_RUNS) -> dict[str, list]:
+    """Last outcomes per model, oldest first, for the pulse strip."""
+    strips: dict = defaultdict(list)
+    for row in rows:
+        status = effective_status(row)
+        if status in INFRA_STATUSES:
+            continue
+        kind = {"success": "ok", "rate_limited": "limited"}.get(status, "fail")
+        strips[row.get("model_id", "")].append((row.get("timestamp_utc", "")[:10], kind))
+    return {model_id: items[-limit:] for model_id, items in strips.items()}
 
 
-def _fmt_latency(raw) -> str:
-    if raw is None or raw == "":
-        return "?"
-    try:
-        return f"{float(raw):.2f}s"
-    except (TypeError, ValueError):
-        return "?"
-
-
-def _fmt_range(min_raw, max_raw) -> str:
-    if min_raw in (None, "") or max_raw in (None, ""):
-        return "?"
-    try:
-        return f"{float(min_raw):.1f}s to {float(max_raw):.1f}s"
-    except (TypeError, ValueError):
-        return "?"
-
-
-def _fmt_tps(raw) -> str:
-    if raw is None or raw == "":
-        return "?"
-    try:
-        return f"{float(raw):.0f}"
-    except (TypeError, ValueError):
-        return "?"
-
-
-def _fmt_success(raw) -> str:
-    if raw is None or raw == "":
-        return "?"
-    try:
-        return f"{float(raw) * 100:.0f}%"
-    except (TypeError, ValueError):
-        return "?"
-
-
-def _fmt_runs(r: dict) -> str:
-    try:
-        return str(int(float(r.get("successful_runs") or 0)))
-    except (TypeError, ValueError):
-        return "0"
-
-
-def _fmt_released(cat: dict) -> str:
-    created_raw = cat.get("created")
-    if not created_raw:
-        return "?"
-    try:
-        dt = datetime.fromtimestamp(int(created_raw), tz=timezone.utc)
-        return dt.strftime("%b %Y")
-    except (TypeError, ValueError, OSError):
-        return "?"
-
-
-def _fmt_status(r: dict) -> str:
-    try:
-        sr = r.get("success_rate")
-        if sr is None or sr == "":
-            return "⚪"
-        sr_f = float(sr)
-        if sr_f >= 0.8:
-            return "🟢"
-        if sr_f >= 0.5:
-            return "🟡"
-        return "🔴"
-    except (TypeError, ValueError):
-        return "⚪"
-
-
-def _updated_at_label() -> str:
-    return datetime.now(timezone.utc).strftime("%Y %b %d %H:%M UTC")
+def _optional(raw, cast=float):
+    return None if raw in (None, "") else cast(float(raw))
 
 
 def _leaderboard_entries(limit: int = 30, min_runs: int = 1) -> list[dict]:
@@ -432,37 +343,51 @@ def _leaderboard_entries(limit: int = 30, min_runs: int = 1) -> list[dict]:
         LOG.warning("No current catalog; refusing to publish a historical leaderboard")
         return []
 
-    live_rows = []
-    for r in rows:
-        model_id = r.get("model_id", "")
-        if model_id not in catalog:
-            continue
-        try:
-            total = int(float(r.get("total_runs") or 0))
-        except (TypeError, ValueError):
-            total = 0
-        if total < min_runs:
-            continue
-        live_rows.append(r)
+    live_rows = [
+        r for r in rows
+        if r.get("model_id", "") in catalog and safe_int(r.get("total_runs")) >= min_runs
+    ]
+    strips = recent_outcomes(read_csv(BENCHMARK_RUNS_FILE))
 
-    medals = ["🥇", "🥈", "🥉"]
     entries = []
-    for i, r in enumerate(_sort_leaderboard_rows(live_rows)[:limit]):
+    rank = 0
+    for r in _sort_leaderboard_rows(live_rows)[:limit]:
         model_id = r.get("model_id", "?")
         cat = catalog.get(model_id, {})
+        sample = _sample_size(r)
+        ranked = sample >= MIN_SAMPLE
+        rank += 1 if ranked else 0
+        created = cat.get("created")
         entries.append({
-            "rank": medals[i] if i < 3 else str(i + 1),
-            "name": r.get("display_name") or model_id,
-            "context": _fmt_context(r, cat),
-            "latency": _fmt_latency(r.get("latency_sec_median")),
-            "range": _fmt_range(r.get("latency_sec_min"), r.get("latency_sec_max")),
-            "tps": _fmt_tps(r.get("tokens_per_sec_avg")),
-            "success": _fmt_success(r.get("success_rate")),
-            "runs": _fmt_runs(r),
-            "released": _fmt_released(cat),
-            "status": _fmt_status(r),
+            "rank": rank if ranked else None,
+            "model_id": model_id,
+            "name": re.sub(r"\s*\(free\)\s*$", "", r.get("display_name") or model_id),
+            "context_length": _optional(r.get("context_length") or cat.get("context_length"), int),
+            "answered_rate": _optional(r.get("answered_rate")),
+            "success_rate": _optional(r.get("success_rate")),
+            "rate_limited_rate": _optional(r.get("rate_limited_rate")),
+            "correct_rate": _optional(r.get("correct_rate")),
+            "ttft_sec": _optional(r.get("ttft_sec_median")),
+            "latency_sec": _optional(r.get("latency_sec_median")),
+            "latency_p95_sec": _optional(r.get("latency_sec_p95")),
+            "tokens_per_sec": _optional(r.get("tokens_per_sec_avg")),
+            "attempts": sample,
+            "released": datetime.fromtimestamp(int(created), tz=timezone.utc).strftime("%Y-%m") if created else None,
+            "recent": strips.get(model_id, []),
         })
     return entries
+
+
+def _pct(value) -> str:
+    return "n/a" if value is None else f"{value * 100:.0f}%"
+
+
+def _sec(value) -> str:
+    return "n/a" if value is None else f"{value:.2f}s"
+
+
+def _updated_at_label() -> str:
+    return datetime.now(timezone.utc).strftime("%Y %b %d %H:%M UTC")
 
 
 def build_readme_leaderboard_block(min_runs: int = 1) -> str | None:
@@ -471,20 +396,22 @@ def build_readme_leaderboard_block(min_runs: int = 1) -> str | None:
         return None
 
     lines = [
-        "| # | Model | Context | Latency | Range | Tokens/s | Success | Runs | Released | Status |",
-        "|---|-------|---------|---------|-------|----------|---------|------|----------|--------|",
+        "| # | Model | Answered | Success | Rate limited | Correct | First token | Total time | Output tok/s | Attempts |",
+        "|---|-------|---------:|--------:|-------------:|--------:|------------:|-----------:|-------------:|---------:|",
     ]
     for e in entries:
+        name = e["name"].replace("|", "/")
+        tps = "n/a" if e["tokens_per_sec"] is None else f"{e['tokens_per_sec']:.0f}"
         lines.append(
-            f"| {e['rank']} | `{e['name']}` | {e['context']} | {e['latency']} | "
-            f"{e['range']} | {e['tps']} | {e['success']} | {e['runs']} | "
-            f"{e['released']} | {e['status']} |"
+            f"| {e['rank'] or 'new'} | [{name}](https://openrouter.ai/{e['model_id']}) | {_pct(e['answered_rate'])} | "
+            f"{_pct(e['success_rate'])} | {_pct(e['rate_limited_rate'])} | {_pct(e['correct_rate'])} | "
+            f"{_sec(e['ttft_sec'])} | {_sec(e['latency_sec'])} | {tps} | {e['attempts']} |"
         )
 
-    updated_at = _updated_at_label()
     return "\n".join([
         "<!-- LEADERBOARD_START -->",
-        f"> 🕒 Last updated: **{updated_at}** &nbsp;|&nbsp; Current free catalog only &nbsp;|&nbsp; Auto generated by GitHub Actions",
+        f"> Last updated **{_updated_at_label()}**. Last {WINDOW_DAYS} days, current free catalog only. "
+        f"Models with fewer than {MIN_SAMPLE} attempts show as `new`.",
         "",
         *lines,
         "",
@@ -502,9 +429,9 @@ def update_readme_leaderboard(readme_path: Path | None = None, min_runs: int = 1
     content = readme_path.read_text(encoding="utf-8")
     pattern = r"<!-- LEADERBOARD_START -->.*?<!-- LEADERBOARD_END -->"
     if re.search(pattern, content, re.DOTALL):
-        new_content = re.sub(pattern, block, content, flags=re.DOTALL)
+        new_content = re.sub(pattern, lambda _: block, content, flags=re.DOTALL)
     else:
-        new_content = content + "\n\n## 📊 Live Leaderboard\n\n" + block + "\n"
+        new_content = content + "\n\n## Live leaderboard\n\n" + block + "\n"
 
     readme_path.write_text(new_content, encoding="utf-8")
     LOG.info("README leaderboard updated")
@@ -515,154 +442,27 @@ def write_pages_leaderboard(docs_dir: Path | None = None, min_runs: int = 1) -> 
     docs_dir = docs_dir or Path("docs")
     docs_dir.mkdir(parents=True, exist_ok=True)
     entries = _leaderboard_entries(min_runs=min_runs)
-    updated_at = _updated_at_label()
-
-    rows_html = []
-    for e in entries:
-        rows_html.append(
-            "<tr>"
-            f"<td>{html_escape(e['rank'])}</td>"
-            f"<td><code>{html_escape(e['name'])}</code></td>"
-            f"<td>{html_escape(e['context'])}</td>"
-            f"<td>{html_escape(e['latency'])}</td>"
-            f"<td>{html_escape(e['range'])}</td>"
-            f"<td>{html_escape(e['tps'])}</td>"
-            f"<td>{html_escape(e['success'])}</td>"
-            f"<td>{html_escape(e['runs'])}</td>"
-            f"<td>{html_escape(e['released'])}</td>"
-            f"<td>{html_escape(e['status'])}</td>"
-            "</tr>"
-        )
-
-    body_rows = "\n".join(rows_html) if rows_html else (
-        "<tr><td colspan='10'>No live free-model benchmark data yet.</td></tr>"
-    )
-
-    html = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Free Model Pulse</title>
-  <style>
-    :root {{
-      --bg: #0f1419;
-      --panel: #1a222c;
-      --text: #e7ecf1;
-      --muted: #9aa7b5;
-      --accent: #3dd6c6;
-      --line: #2a3542;
-    }}
-    * {{ box-sizing: border-box; }}
-    body {{
-      margin: 0;
-      font-family: "Segoe UI", "Helvetica Neue", sans-serif;
-      background:
-        radial-gradient(1200px 600px at 10% -10%, #1d3a3a 0%, transparent 55%),
-        radial-gradient(900px 500px at 100% 0%, #243049 0%, transparent 50%),
-        var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-    }}
-    main {{
-      max-width: 1100px;
-      margin: 0 auto;
-      padding: 48px 20px 72px;
-    }}
-    h1 {{
-      font-size: clamp(2rem, 4vw, 3rem);
-      margin: 0 0 8px;
-      letter-spacing: 0.02em;
-    }}
-    .tagline {{
-      color: var(--muted);
-      font-size: 1.05rem;
-      margin: 0 0 28px;
-      max-width: 42rem;
-    }}
-    .meta {{
-      color: var(--accent);
-      font-size: 0.95rem;
-      margin-bottom: 18px;
-    }}
-    .panel {{
-      background: color-mix(in srgb, var(--panel) 92%, black);
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      overflow: auto;
-    }}
-    table {{
-      width: 100%;
-      border-collapse: collapse;
-      min-width: 860px;
-    }}
-    th, td {{
-      padding: 12px 14px;
-      text-align: left;
-      border-bottom: 1px solid var(--line);
-      white-space: nowrap;
-    }}
-    th {{
-      font-size: 0.8rem;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--muted);
-      background: #141b23;
-      position: sticky;
-      top: 0;
-    }}
-    tr:hover td {{ background: #202935; }}
-    code {{
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.92rem;
-    }}
-    footer {{
-      margin-top: 22px;
-      color: var(--muted);
-      font-size: 0.9rem;
-    }}
-    a {{ color: var(--accent); }}
-  </style>
-</head>
-<body>
-  <main>
-    <h1>Free Model Pulse</h1>
-    <p class="tagline">Live latency leaderboard for models currently free on OpenRouter. Historical models are excluded.</p>
-    <p class="meta">Last updated: {html_escape(updated_at)}</p>
-    <div class="panel">
-      <table>
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Model</th>
-            <th>Context</th>
-            <th>Latency</th>
-            <th>Range</th>
-            <th>Tokens/s</th>
-            <th>Success</th>
-            <th>Runs</th>
-            <th>Released</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-{body_rows}
-        </tbody>
-      </table>
-    </div>
-    <footer>
-      Source repo:
-      <a href="https://github.com/mohabdelkarim/free-model-pulse">github.com/mohabdelkarim/free-model-pulse</a>
-      · Not affiliated with OpenRouter.
-    </footer>
-  </main>
-</body>
-</html>
-"""
+    now = datetime.now(timezone.utc)
     out = docs_dir / "index.html"
-    out.write_text(html, encoding="utf-8")
+    out.write_text(render_site(entries, now, WINDOW_DAYS, MIN_SAMPLE), encoding="utf-8")
+    (docs_dir / "latest.json").write_text(
+        json.dumps({
+            "updated_at": now.isoformat(timespec="seconds"),
+            "window_days": WINDOW_DAYS,
+            "min_attempts_to_rank": MIN_SAMPLE,
+            "models": [{k: v for k, v in e.items() if k != "recent"} for e in entries],
+        }, indent=2) + "\n",
+        encoding="utf-8",
+    )
     LOG.info("Pages leaderboard written: %s", out)
     return {"success": True, "path": str(out), "models": len(entries)}
+
+
+def digest_text(count: int = 3) -> str:
+    ranked = [e for e in _leaderboard_entries() if e["rank"]][:count]
+    return "\n".join(
+        f"• {e['name']}: answered {_pct(e['answered_rate'])}, {_sec(e['latency_sec'])}" for e in ranked
+    ) or "No ranked models"
 
 
 def _reclassify_historical_status(status: str, error_message: str) -> str:
@@ -740,8 +540,8 @@ def main():
     parser.add_argument(
         "--window-days",
         type=int,
-        default=None,
-        help="Only aggregate rows from the last N days (default: all history)",
+        default=WINDOW_DAYS,
+        help="Only aggregate rows from the last N days (0 = all history)",
     )
     parser.add_argument("--stats", action="store_true", help="Show summary statistics only")
     parser.add_argument("--update-readme", action="store_true", help="Refresh README leaderboard markers")
@@ -758,7 +558,13 @@ def main():
         default=1,
         help="Minimum total runs for a live model to appear on README/Pages",
     )
+    parser.add_argument("--digest", action="store_true", help="Print the top ranked models as text")
     args = parser.parse_args()
+
+    if args.digest:
+        sys.stdout.reconfigure(encoding="utf-8")
+        print(digest_text())
+        return
 
     setup_logging()
 

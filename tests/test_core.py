@@ -293,7 +293,7 @@ class TestAggregateCalculations(unittest.TestCase):
     def _row(self, model_id, status, latency="1.0", tokens="100", run_id="r1", ts="2024-01-01T00:00:00Z"):
         return {
             "model_id": model_id, "status": status,
-            "latency_sec": latency, "total_tokens": tokens,
+            "latency_sec": latency, "total_tokens": tokens, "completion_tokens": tokens,
             "cost": "0.0", "run_id": run_id,
             "canonical_family": "test", "display_name": model_id.upper(),
             "timestamp_utc": ts,
@@ -361,12 +361,12 @@ class TestAggregateCalculations(unittest.TestCase):
             # success with zero tokens must not shift pairing for the next row
             {
                 **self._row("m1", "success", latency="2.0", tokens="0", run_id="r2", ts="2024-01-02T00:00:00Z"),
-                "total_tokens": "0",
+                "completion_tokens": "0",
             },
             self._row("m1", "success", latency="4.0", tokens="40", run_id="r3", ts="2024-01-03T00:00:00Z"),
         ]
         result = self.aggregate(rows, min_runs=1)
-        # Correct pairing: 100/1 and 40/4 => avg 55. Wrong zip would be 100/1 and 40/2 => 60.
+        # Each row pairs its own tokens and latency: 100/1 and 40/4 => median 55.
         self.assertEqual(result[0]["tokens_per_sec_avg"], 55.0)
 
 
@@ -442,15 +442,31 @@ class TestBenchmarkSingleModel(unittest.TestCase):
         mock.status_code = status_code
         mock.headers = headers or {}
         mock.text = json.dumps(body or {})
-        mock.json.return_value = body or {}
+        mock.iter_lines.return_value = self._sse(body or {})
         return mock
+
+    def _sse(self, body):
+        """Turn a completion body into the lines OpenRouter streams."""
+        chunks = [{
+            "id": body.get("id"),
+            "choices": [
+                {"delta": {"content": (c.get("message") or {}).get("content")}, "finish_reason": c.get("finish_reason")}
+                for c in body.get("choices", [])
+            ],
+        }]
+        if body.get("usage"):
+            chunks.append({"choices": [], "usage": body["usage"]})
+        lines = [": OPENROUTER PROCESSING"] + [f"data: {json.dumps(c)}" for c in chunks] + ["data: [DONE]"]
+        return [line.encode() for line in lines]
 
     def _success_body(self):
         return {
             "id": "test-response-id",
             "choices": [{"message": {"content": "42"}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
-            "cost": 0.0,
+            "usage": {
+                "prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15, "cost": 0.0,
+                "completion_tokens_details": {"reasoning_tokens": 3},
+            },
         }
 
     def test_success_response(self):
@@ -460,14 +476,60 @@ class TestBenchmarkSingleModel(unittest.TestCase):
         self.assertEqual(result["total_tokens"], 15)
         self.assertEqual(result["finish_reason"], "stop")
 
-    def test_handles_429_returns_error_with_429_in_message(self):
-        """After MAX_RETRIES of 429, status must be 'error' and '429' must appear in error_message."""
+    def test_handles_429_returns_rate_limited(self):
+        """After MAX_RETRIES of 429, status is 'rate_limited' and '429' appears in error_message."""
         mock_resp = self._mock_response(429, headers={"Retry-After": "1"})
         with patch("requests.post", return_value=mock_resp):
             with patch("time.sleep"):  # don't actually sleep
                 result = self.benchmark_single_model("test/model", "prompt", "1.0")
-        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["status"], "rate_limited")
         self.assertIn("429", result["error_message"])
+
+    def test_429_on_our_own_free_tier_is_quota(self):
+        body = {"error": {"message": "Rate limit exceeded: free-models-per-day",
+                          "metadata": {"limit_source": "openrouter_free_tier_daily"}}}
+        with patch("requests.post", return_value=self._mock_response(429, body)), patch("time.sleep"):
+            result = self.benchmark_single_model("test/model", "prompt", "2.0")
+        self.assertEqual(result["status"], "quota")
+        self.assertEqual(result["rate_limit_source"], "openrouter_free_tier_daily")
+
+    def test_success_records_usage_and_answer_check(self):
+        with patch("requests.post", return_value=self._mock_response(200, self._success_body())):
+            good = self.benchmark_single_model("test/model", "prompt", "2.0", expect=["42"])
+            bad = self.benchmark_single_model("test/model", "prompt", "2.0", expect=["43"])
+        self.assertEqual((good["answer_ok"], bad["answer_ok"]), ("1", "0"))
+        self.assertEqual(good["reasoning_tokens"], 3)
+        self.assertNotEqual(good["ttft_sec"], "")
+
+    def test_empty_answer_is_a_failure(self):
+        body = {"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}
+        with patch("requests.post", return_value=self._mock_response(200, body)):
+            result = self.benchmark_single_model("test/model", "prompt", "2.0")
+        self.assertEqual(result["status"], "error")
+        self.assertIn("Empty response", result["error_message"])
+
+    def test_mid_stream_error_is_a_failure(self):
+        response = self._mock_response(200)
+        response.iter_lines.return_value = [b'data: {"error": {"code": 502, "message": "provider died"}}']
+        with patch("requests.post", return_value=response):
+            result = self.benchmark_single_model("test/model", "prompt", "2.0")
+        self.assertEqual(result["status"], "error")
+        self.assertIn("provider died", result["error_message"])
+
+    def test_slow_stream_hits_the_total_timeout(self):
+        clock = {"t": 0.0}
+        response = self._mock_response(200)
+
+        def lines(**_):
+            while True:
+                clock["t"] += 50
+                yield b": OPENROUTER PROCESSING"
+
+        response.iter_lines.side_effect = lines
+        with patch("requests.post", return_value=response), patch("time.sleep"), \
+             patch("time.time", side_effect=lambda: clock["t"]):
+            result = self.benchmark_single_model("test/model", "prompt", "2.0", timeout=120)
+        self.assertEqual(result["status"], "timeout")
 
     def test_handles_403_non_retryable_as_auth(self):
         """403 must return immediately without retrying and map to auth."""
@@ -562,7 +624,7 @@ class TestBenchmarkSingleModel(unittest.TestCase):
         with patch("requests.post", return_value=self._mock_response(200, body)):
             result = self.benchmark_single_model("test/model", "prompt", "1.0")
         self.assertEqual(result["status"], "error")
-        self.assertIn("choices", result["error_message"].lower())
+        self.assertIn("empty response", result["error_message"].lower())
 
     def test_success_after_one_retry(self):
         """First call returns 500, second returns 200 — should succeed."""
@@ -757,19 +819,100 @@ class TestLiveLeaderboard(unittest.TestCase):
         import analyze as analyze_mod
         from analyze import write_pages_leaderboard
 
-        evil = [{"rank": "1", "name": "<script>alert(1)</script>", "context": "1k",
-                 "latency": "1.0s", "range": "1.0s to 1.0s", "tps": "10",
-                 "success": "100%", "runs": "1", "released": "?", "status": "🟢"}]
+        evil = [{
+            "rank": 1, "model_id": 'a/b"><script>', "name": "<script>alert(1)</script>", "context_length": 1000,
+            "answered_rate": 1.0, "success_rate": 1.0, "rate_limited_rate": 0.0, "correct_rate": None,
+            "ttft_sec": None, "latency_sec": 1.0, "latency_p95_sec": 1.0, "tokens_per_sec": 10.0,
+            "attempts": 5, "released": None, "recent": [("2026-01-01", "ok")],
+        }]
 
         with tempfile.TemporaryDirectory() as tmp:
             docs = Path(tmp)
             with patch.object(analyze_mod, "_leaderboard_entries", return_value=evil):
                 result = write_pages_leaderboard(docs_dir=docs)
             html = (docs / "index.html").read_text(encoding="utf-8")
+            data = json.loads((docs / "latest.json").read_text(encoding="utf-8"))
 
         self.assertTrue(result["success"])
         self.assertNotIn("<script>alert(1)</script>", html)
+        self.assertNotIn('"><script>', html.split("</head>")[1])
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html)
+        self.assertNotIn("recent", data["models"][0])
+
+
+class TestMetrics(unittest.TestCase):
+    def _row(self, status, version="2.0.0", latency="2.0", error="", tokens="100"):
+        return {
+            "model_id": "m", "status": status, "prompt_version": version, "latency_sec": latency,
+            "completion_tokens": tokens, "error_message": error, "run_id": "r",
+            "timestamp_utc": "2026-01-01T00:00:00Z",
+        }
+
+    def test_rate_limits_are_separate_from_success(self):
+        from analyze import aggregate_model_metrics
+
+        rows = [
+            self._row("success"),
+            self._row("rate_limited"),
+            self._row("error", error="429: Rate limited after 3 attempts"),  # pre-v2 row
+            self._row("error", error="boom"),
+        ]
+        m = aggregate_model_metrics(rows)[0]
+        self.assertEqual(m["success_rate"], 0.5)
+        self.assertEqual(m["rate_limited_rate"], 0.5)
+        self.assertEqual(m["answered_rate"], 0.25)
+
+    def test_speed_uses_only_the_newest_prompt(self):
+        from analyze import aggregate_model_metrics
+
+        rows = [self._row("success", version="1.0.0", latency="9.0"), self._row("success", latency="2.0")]
+        m = aggregate_model_metrics(rows)[0]
+        self.assertEqual(m["latency_sec_median"], 2.0)
+        self.assertEqual(m["tokens_per_sec_avg"], 50.0)
+        self.assertEqual(m["successful_runs"], 2)
+
+    def test_small_samples_rank_last(self):
+        from analyze import _sort_leaderboard_rows
+
+        rows = [
+            {"model_id": "lucky", "answered_rate": "1.0", "successful_runs": "1"},
+            {"model_id": "proven", "answered_rate": "0.8", "successful_runs": "8", "failed_runs": "2"},
+        ]
+        self.assertEqual([r["model_id"] for r in _sort_leaderboard_rows(rows)], ["proven", "lucky"])
+
+
+class TestProjectSetup(unittest.TestCase):
+    def test_load_env_reads_file_without_overriding(self):
+        import os
+
+        from common import load_env
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"FMP_KEEP": "shell"}):
+            env = Path(tmp) / ".env"
+            env.write_text("# comment\nFMP_KEEP=file\nFMP_NEW=\"quoted\"\n", encoding="utf-8")
+            load_env(env)
+            self.assertEqual((os.environ["FMP_KEEP"], os.environ["FMP_NEW"]), ("shell", "quoted"))
+
+    def test_old_csv_gains_new_columns_without_losing_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "runs.csv"
+            append_csv_row(path, {"a": "1"}, columns=["a"])
+            append_csv_row(path, {"a": "2", "b": "3"}, columns=["a", "b"])
+            self.assertEqual(path.read_text(encoding="utf-8").splitlines(), ["a,b", "1,", "2,3"])
+
+    def test_aliases_and_tool_only_models_are_excluded(self):
+        from watch_models import is_benchmarkable
+
+        self.assertFalse(is_benchmarkable({"id": "~a/b-latest:free"})[0])
+        self.assertFalse(is_benchmarkable({"id": "a/toolcall:free", "supported_parameters": ["tools"]})[0])
+
+    def test_discovery_failure_exits_nonzero(self):
+        import watch_models
+
+        with patch.object(watch_models, "fetch_models", return_value=None), patch("sys.argv", ["x"]):
+            with self.assertRaises(SystemExit) as raised:
+                watch_models.main()
+        self.assertEqual(raised.exception.code, 1)
 
 
 if __name__ == "__main__":
