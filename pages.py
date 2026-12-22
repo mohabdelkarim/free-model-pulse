@@ -8,7 +8,7 @@ from html import escape
 
 SITE_URL = "https://mohabdelkarim.github.io/free-model-pulse/"
 REPO_URL = "https://github.com/mohabdelkarim/free-model-pulse"
-TITLE = "Free Model Pulse: which free OpenRouter models answer right now"
+TITLE = "Free Model Pulse: availability and speed of free OpenRouter models"
 DESCRIPTION = (
     "Every free LLM on OpenRouter, tested each weekday through the public API: "
     "how often it answers, how often it is rate limited, and how fast it is."
@@ -23,7 +23,7 @@ COLUMNS = [
     ("Correct", "correct_rate", "pct", False),
     ("First token", "ttft_sec", "sec", True),
     ("Total time", "latency_sec", "sec", True),
-    ("Output tok/s", "tokens_per_sec", "int", False),
+    ("Tokens/s", "tokens_per_sec", "int", False),
     ("Context", "context_length", "ctx", False),
     ("Attempts", "attempts", "int", False),
 ]
@@ -36,54 +36,58 @@ FORMATS = {
 }
 
 CSS = """
-:root{--bg:#f6f7f9;--surface:#fff;--ink:#151a23;--muted:#586173;--line:#dfe3ea;--link:#1d4fd0;
---ok:#12875a;--limited:#d28a00;--fail:#cf3a43}
-@media (prefers-color-scheme:dark){:root{--bg:#10141c;--surface:#171d28;--ink:#e8ecf3;--muted:#9ca7ba;
---line:#2a3342;--link:#8fb0ff;--ok:#34c08a;--limited:#f0b03f;--fail:#f26d74}}
+:root{--bg:#fff;--ink:#1a1a1a;--muted:#666;--line:#e2e2e2;--strong:#1a1a1a;--link:#0b57b7;--hover:#f6f6f6;
+--ok:#3a8a55;--limited:#c99a2e;--fail:#b8453e}
+@media (prefers-color-scheme:dark){:root{--bg:#121212;--ink:#e6e6e6;--muted:#999;--line:#2c2c2c;--strong:#777;
+--link:#7fb0f0;--hover:#1b1b1b;--ok:#55a872;--limited:#d3a94a;--fail:#d0655e}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif}
-main{max-width:1180px;margin:0 auto;padding:40px 20px 64px}
-a{color:var(--link)}
-:focus-visible{outline:2px solid var(--link);outline-offset:2px}
-h1{font-size:clamp(1.8rem,4vw,2.6rem);line-height:1.15;margin:0 0 10px;letter-spacing:-.01em}
-p{max-width:68ch}
-.lede,.muted{color:var(--muted)}
-.pick{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--ok);
-border-radius:6px;padding:16px 20px;margin:24px 0}
-.pick h2{margin:0;font-size:1.35rem}
-.pick p{margin:6px 0 0}
-code{font-family:"IBM Plex Mono",ui-monospace,Consolas,monospace;font-size:.85rem;overflow-wrap:anywhere}
-button,input{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:6px}
-button{cursor:pointer;padding:3px 10px}
-input{padding:8px 12px;width:min(340px,100%)}
-.tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:20px 0 12px}
-.legend{display:flex;gap:16px;font-size:.9rem;color:var(--muted)}
-.legend i{display:inline-block;width:6px;height:14px;margin-right:6px;vertical-align:-2px}
-.wrap{background:var(--surface);border:1px solid var(--line);border-radius:6px;overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:.92rem;font-variant-numeric:tabular-nums}
-th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
-thead th{font-weight:600;color:var(--muted);vertical-align:bottom;white-space:normal}
-thead button{border:0;background:none;padding:0;font-weight:600;text-align:inherit}
-th[aria-sort] button{color:var(--ink);text-decoration:underline}
-.model{text-align:left;white-space:normal;min-width:230px}
+body{margin:0;background:var(--bg);color:var(--ink);
+font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:24px 20px 48px}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--link);outline-offset:1px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 24px;
+border-bottom:1px solid var(--strong);padding-bottom:10px}
+h1{font-size:18px;margin:0}
+nav{display:flex;gap:18px}
+p{margin:12px 0;max-width:80ch}
+.muted{color:var(--muted)}
+.tools{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-content:space-between;margin:20px 0 8px}
+input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:3px;
+padding:5px 8px;width:260px;max-width:100%}
+.legend{display:flex;gap:14px;color:var(--muted);font-size:12px}
+.legend i{display:inline-block;width:8px;height:8px;margin-right:5px}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+thead th{font-size:12px;font-weight:600;color:var(--muted);border-bottom-color:var(--strong);vertical-align:bottom}
+thead button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+thead button:hover{color:var(--ink)}
+th[aria-sort] button{color:var(--ink)}
+th[aria-sort=ascending] button::after{content:" \\2191"}
+th[aria-sort=descending] button::after{content:" \\2193"}
+tbody tr:hover>*{background:var(--hover)}
+.rank{color:var(--muted);width:1%}
+.model{text-align:left}
 tbody th{font-weight:600}
-tbody th .id{display:block;font-weight:400;color:var(--muted)}
-.strip{display:flex;gap:2px;margin:6px 0 0;height:16px}
-.strip i{width:5px;border-radius:1px}
-.ok{background:var(--ok)}.limited{background:var(--limited);height:65%;align-self:flex-end}
-.fail{background:var(--fail);height:35%;align-self:flex-end}
+.id{display:block;font:12px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--muted);
+background:none;border:0;padding:0;cursor:copy;text-align:left;max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.runs{text-align:left}
+.strip{display:flex;gap:1px}
+.strip i{width:3px;height:12px}
+.ok{background:var(--ok)}.limited{background:var(--limited)}.fail{background:var(--fail)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-footer{margin-top:28px;font-size:.92rem;color:var(--muted)}
+h2{font-size:14px;margin:36px 0 8px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 20px;margin:0;max-width:90ch}
+dt{font-weight:600}dd{margin:0}
+footer{margin-top:28px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+@media (max-width:1120px){[data-label=Context],[data-key=context_length],th:has(>[data-key=context_length]){display:none}}
 @media (max-width:760px){
-.wrap{background:none;border:0;overflow:visible}
-table,tbody,tr,td,tbody th{display:block}
-thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-tr{background:var(--surface);border:1px solid var(--line);border-radius:6px;margin-bottom:12px;
-display:grid;grid-template-columns:repeat(3,1fr);padding:6px}
-td,tbody th{border:0;text-align:left;padding:6px 8px;white-space:normal}
-tbody th{grid-column:1/-1;min-width:0}
-td.rank{grid-column:1/-1;color:var(--muted);padding-bottom:0}
-td[data-label]::before{content:attr(data-label);display:block;font-size:.75rem;color:var(--muted)}
+main{padding:16px 12px 32px}
+.rank{display:none}
+.model{position:sticky;left:0;background:var(--bg);white-space:normal;min-width:170px;max-width:170px;padding-left:0}
+.id{display:none}
+dl{display:block}dd{margin-bottom:8px}
 }
 """
 
@@ -104,15 +108,16 @@ const q=document.getElementById('q');
 if(q)q.oninput=()=>{const t=q.value.trim().toLowerCase();
   [...body.rows].forEach(r=>r.hidden=!r.dataset.search.includes(t));};
 document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{
-  try{await navigator.clipboard.writeText(b.dataset.copy);b.textContent='Copied';}
+  const id=b.dataset.copy;
+  try{await navigator.clipboard.writeText(id);b.textContent='Copied';}
   catch{b.textContent='Copy failed';}
+  setTimeout(()=>b.textContent=id,1200);
 });
 """
 
 ICON = (
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E"
-    "%3Crect width='32' height='32' rx='6' fill='%23151a23'/%3E"
-    "%3Cpath d='M3 17h7l3-9 6 17 3-8h7' fill='none' stroke='%2334c08a' stroke-width='3'/%3E%3C/svg%3E"
+    "%3Cpath d='M2 17h8l4-10 6 19 3-9h7' fill='none' stroke='%23888' stroke-width='3'/%3E%3C/svg%3E"
 )
 
 
@@ -142,23 +147,8 @@ def _row(entry: dict) -> str:
     return (
         f'<tr data-search="{search}"><td class="rank">{entry["rank"] or "new"}</td>'
         f'<th scope="row" class="model"><a href="https://openrouter.ai/{model_id}">{name}</a>'
-        f'<span class="id"><code>{model_id}</code></span>{_strip(entry.get("recent") or [])}</th>'
-        f"{cells}</tr>"
-    )
-
-
-def _pick(entries: list[dict]) -> str:
-    best = next((e for e in entries if e["rank"] == 1), None)
-    if not best:
-        return ""
-    model_id = escape(best["model_id"], quote=True)
-    speed = "" if best["latency_sec"] is None else f" Typical full response: {best['latency_sec']:.2f}s."
-    return (
-        '<section class="pick" aria-label="Most dependable free model">'
-        f"<h2>Most dependable right now: {escape(best['name'])}</h2>"
-        f"<p>Answered {best['answered_rate'] * 100:.0f}% of {best['attempts']} attempts.{speed}</p>"
-        f'<p><code>{model_id}</code> <button type="button" data-copy="{model_id}">Copy model ID</button></p>'
-        "</section>"
+        f'<button type="button" class="id" data-copy="{model_id}" title="Copy model ID">{model_id}</button></th>'
+        f'{cells}<td class="runs">{_strip(entry.get("recent") or [])}</td></tr>'
     )
 
 
@@ -168,7 +158,7 @@ def render_site(entries: list[dict], updated: datetime, window_days: int, min_sa
         for heading, key, _, low in COLUMNS
     )
     rows = "\n".join(_row(e) for e in entries) or (
-        f'<tr><td colspan="{len(COLUMNS) + 2}">No benchmark data yet. Check back after the next run.</td></tr>'
+        f'<tr><td colspan="{len(COLUMNS) + 3}">No benchmark data yet. Check back after the next run.</td></tr>'
     )
     structured = json.dumps({
         "@context": "https://schema.org",
@@ -179,6 +169,7 @@ def render_site(entries: list[dict], updated: datetime, window_days: int, min_sa
         "license": "https://opensource.org/license/mit",
         "dateModified": updated.date().isoformat(),
     })
+    stamp = updated.strftime("%d %b %Y, %H:%M UTC")
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -194,40 +185,43 @@ def render_site(entries: list[dict], updated: datetime, window_days: int, min_sa
 <meta property="og:url" content="{SITE_URL}">
 <meta property="og:image" content="{SITE_URL}og.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;600&display=swap">
 <script type="application/ld+json">{structured}</script>
 <style>{CSS}</style>
 </head>
 <body>
 <main>
-<h1>Which free models actually answer?</h1>
-<p class="lede">Every free model on OpenRouter, asked the same question each weekday through the public API.
-Last {window_days} days.</p>
-<p class="muted">Updated {updated.strftime("%Y %b %d %H:%M UTC")}</p>
-{_pick(entries)}
+<header>
+<h1>Free Model Pulse</h1>
+<nav><a href="#method">Method</a><a href="latest.json">JSON</a><a href="{REPO_URL}">GitHub</a></nav>
+</header>
+<p>Availability and speed of the free models on OpenRouter, tested every weekday through the public API.</p>
+<p class="muted">{len(entries)} models, last {window_days} days. Updated {stamp}.</p>
 <div class="tools">
-<label><span class="sr">Filter models</span><input id="q" type="search" placeholder="Filter by name or ID"></label>
+<label><span class="sr">Filter models</span><input id="q" type="search" placeholder="Filter models"></label>
 <div class="legend" aria-hidden="true">
-<span><i class="ok"></i>answered</span><span><i class="limited"></i>rate limited</span><span><i class="fail"></i>failed</span>
+<span><i class="ok"></i>Answered</span><span><i class="limited"></i>Rate limited</span><span><i class="fail"></i>Failed</span>
 </div>
 </div>
 <div class="wrap">
 <table>
 <caption class="sr">Free models ranked by how often they answered</caption>
-<thead><tr><th scope="col">Rank</th><th scope="col" class="model">Model and last runs</th>{heads}</tr></thead>
+<thead><tr><th scope="col" class="rank">#</th><th scope="col" class="model">Model</th>{heads}<th scope="col" class="runs">Recent runs</th></tr></thead>
 <tbody>
 {rows}
 </tbody>
 </table>
 </div>
+<h2 id="method">Method</h2>
+<dl>
+<dt>Answered</dt><dd>Share of all attempts that returned a reply, rate limits included. Sets the ranking.</dd>
+<dt>Success</dt><dd>The same, leaving out rate limited attempts.</dd>
+<dt>Rate limited</dt><dd>Attempts that still got HTTP 429 after retries. Limits on the benchmark account are excluded.</dd>
+<dt>Correct</dt><dd>Replies that contain the expected answer.</dd>
+<dt>Speed</dt><dd>Medians for the current prompt. n/a means the model has not answered it yet.</dd>
+<dt>Ranking</dt><dd>Needs at least {min_sample} attempts; until then a model is marked new.</dd>
+</dl>
 <footer>
-<p><strong>Answered</strong> counts every attempt, including rate limits, and decides the ranking.
-<strong>Success</strong> leaves rate limits out. <strong>Correct</strong> checks the reply itself.
-Models with fewer than {min_sample} attempts are marked new and not ranked. Speed comes from the current prompt only,
-so it shows n/a until a model has answered it. This measures availability and speed, not intelligence.</p>
-<p><a href="latest.json">Data as JSON</a> or <a href="{REPO_URL}">source and full history on GitHub</a>.
-Not affiliated with OpenRouter.</p>
+<p>Measures availability and speed, not model quality. Not affiliated with OpenRouter.</p>
 </footer>
 </main>
 <script>{JS}</script>

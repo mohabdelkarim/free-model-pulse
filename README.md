@@ -1,25 +1,16 @@
-<div align="center">
+# Free Model Pulse
 
-# 🫀 Free Model Pulse
+Availability and speed of the free models on OpenRouter, tested every weekday through the public API.
 
-**Which free OpenRouter models actually answer?**  
-Every free model is tested each weekday through the public API: how often it answers, how often it is rate limited, and how fast it is.
+[Live leaderboard](https://mohabdelkarim.github.io/free-model-pulse/) | [JSON](https://mohabdelkarim.github.io/free-model-pulse/latest.json)
 
-**[Open the live leaderboard](https://mohabdelkarim.github.io/free-model-pulse/)** &nbsp;or&nbsp; [get it as JSON](https://mohabdelkarim.github.io/free-model-pulse/latest.json)
-
-[![Model Discovery](https://github.com/mohabdelkarim/free-model-pulse/actions/workflows/model-watch.yml/badge.svg)](https://github.com/mohabdelkarim/free-model-pulse/actions/workflows/model-watch.yml)
 [![Benchmark](https://github.com/mohabdelkarim/free-model-pulse/actions/workflows/benchmark.yml/badge.svg)](https://github.com/mohabdelkarim/free-model-pulse/actions/workflows/benchmark.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![OpenRouter](https://img.shields.io/badge/Powered%20by-OpenRouter-6366f1?logo=data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0id2hpdGUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PGNpcmNsZSBjeD0iOCIgY3k9IjgiIHI9IjYiLz48L3N2Zz4=)](https://openrouter.ai)
 
-</div>
-
----
-
-## 📊 Leaderboard
+## Leaderboard
 
 <!-- LEADERBOARD_START -->
-> Last updated **2026 Dec 22 17:48 UTC**. Last 30 days, current free catalog only. Models with fewer than 5 attempts show as `new`.
+> Last updated **2026 Dec 22 18:37 UTC**. Last 30 days, current free catalog only. Models with fewer than 5 attempts show as `new`.
 
 | # | Model | Answered | Success | Rate limited | Correct | First token | Total time | Output tok/s | Attempts |
 |---|-------|---------:|--------:|-------------:|--------:|------------:|-----------:|-------------:|---------:|
@@ -39,7 +30,7 @@ Every free model is tested each weekday through the public API: how often it ans
 
 ---
 
-## ✨ What is this?
+## Why
 
 OpenRouter offers many **free LLMs**, and its model pages show provider uptime. What your own requests get can be very different, because free capacity is often rate limited. This repo measures that from the outside and keeps the full history.
 
@@ -57,7 +48,7 @@ Schedules are set for 12:00 UTC (discovery) and 00:00 UTC (benchmark), Monday to
 
 ---
 
-## 🗂️ Data Files
+## Data Files
 
 ```
 data/
@@ -72,7 +63,7 @@ Raw rows are never deleted and measured values are not rewritten. New columns ar
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
 Needs Python 3.11 or newer.
 
@@ -118,7 +109,7 @@ Live Pages mirror: https://mohabdelkarim.github.io/free-model-pulse/
 
 ---
 
-## 🔧 GitHub Actions Workflows
+## GitHub Actions Workflows
 
 | Workflow | When | What |
 |----------|------|------|
@@ -130,7 +121,7 @@ Live Pages mirror: https://mohabdelkarim.github.io/free-model-pulse/
 
 ---
 
-## 📐 Metrics Explained
+## Metrics Explained
 
 All numbers cover the last **30 days**.
 
@@ -147,11 +138,11 @@ All numbers cover the last **30 days**.
 
 Speed and correctness only compare runs of the current prompt (`prompts.json`, version 2). Older runs still count for availability.
 
-> ⚠️ **This is operational data, not a quality ranking.** A slow model can be smarter than a fast one.
+> **This is operational data, not a quality ranking.** A slow model can be smarter than a fast one.
 
 ---
 
-## ⚖️ Limitations
+## Limitations
 
 1. One prompt, a few attempts per weekday: a small sample.
 2. Measured from GitHub Actions runners, so your network latency will differ.
@@ -160,28 +151,19 @@ Speed and correctness only compare runs of the current prompt (`prompts.json`, v
 
 ---
 
-## 📦 Environment Variables
+## Environment Variables
 
 Set them in the shell or in a `.env` file.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `OPENROUTER_API_KEY` | ✅ | (required) | Your OpenRouter key |
+| `OPENROUTER_API_KEY` | Yes | (required) | Your OpenRouter key |
 | `OPENROUTER_SITE_URL` | | (none) | Sent to OpenRouter as the referrer |
 | `BENCHMARK_TIMEOUT_SEC` | | `120` | Limit for one full reply |
 | `BENCHMARK_MAX_RETRIES` | | `3` | Attempts on rate limit or server error |
 
 ---
 
-## 📄 License
+## License
 
 MIT. See [LICENSE](LICENSE).
-
----
-
-<div align="center">
-
-_Built with ☕ and one OpenRouter API key._  
-_Not affiliated with OpenRouter._
-
-</div>
