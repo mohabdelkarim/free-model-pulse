@@ -26,7 +26,7 @@ on:
     types: [trigger-benchmark]
 
 concurrency:
-  group: benchmark
+  group: data-writes
   cancel-in-progress: false
 
 permissions:
@@ -42,12 +42,14 @@ jobs:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       OPENROUTER_SITE_URL: ${{ vars.OPENROUTER_SITE_URL }}
       OPENROUTER_SITE_EMAIL: ${{ vars.OPENROUTER_SITE_EMAIL }}
+      SLACK_WEBHOOK_ALERTS: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
 
     steps:
       - name: Checkout
         id: checkout
         uses: actions/checkout@v7
         with:
+          token: ${{ secrets.PUSH_TOKEN || github.token }}
           fetch-depth: 0
 
       - name: Set up Python
@@ -99,8 +101,13 @@ jobs:
         id: commit
         if: ${{ !inputs.dry_run }}
         run: |
-          git config user.name "MOHAbdelkarim"
-          git config user.email "mohaabdelkarim2@gmail.com"
+          if [ "$GITHUB_REPOSITORY_OWNER" = "mohabdelkarim" ]; then
+            git config user.name "MOHAbdelkarim"
+            git config user.email "mohaabdelkarim2@gmail.com"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          fi
           git add -f data/ README.md docs/
           if git diff --cached --quiet; then
             echo "Nothing to commit."
@@ -165,7 +172,7 @@ jobs:
             --webhook-env SLACK_WEBHOOK_AI_PIPELINES
 
       - name: Notify Slack on failure
-        if: failure()
+        if: failure() && env.SLACK_WEBHOOK_ALERTS != ''
         uses: slackapi/slack-github-action@v4.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
