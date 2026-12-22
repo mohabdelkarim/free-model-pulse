@@ -3,7 +3,7 @@
 # 🫀 Free Model Pulse
 
 **Which free OpenRouter models actually answer?**  
-Every free model is tested each weekday with a plain free API key: how often it answers, how often it is rate limited, and how fast it is.
+Every free model is tested each weekday through the public API: how often it answers, how often it is rate limited, and how fast it is.
 
 **[Open the live leaderboard](https://mohabdelkarim.github.io/free-model-pulse/)** &nbsp;or&nbsp; [get it as JSON](https://mohabdelkarim.github.io/free-model-pulse/latest.json)
 
@@ -19,7 +19,7 @@ Every free model is tested each weekday with a plain free API key: how often it 
 ## 📊 Leaderboard
 
 <!-- LEADERBOARD_START -->
-> Last updated **2026 Dec 22 17:47 UTC**. Last 30 days, current free catalog only. Models with fewer than 5 attempts show as `new`.
+> Last updated **2026 Dec 22 17:48 UTC**. Last 30 days, current free catalog only. Models with fewer than 5 attempts show as `new`.
 
 | # | Model | Answered | Success | Rate limited | Correct | First token | Total time | Output tok/s | Attempts |
 |---|-------|---------:|--------:|-------------:|--------:|------------:|-----------:|-------------:|---------:|
@@ -41,7 +41,7 @@ Every free model is tested each weekday with a plain free API key: how often it 
 
 ## ✨ What is this?
 
-OpenRouter offers many **free LLMs**, and its model pages show provider uptime. What you get with your own free key can be very different, because free capacity is often rate limited. This repo measures that from the outside and keeps the full history.
+OpenRouter offers many **free LLMs**, and its model pages show provider uptime. What your own requests get can be very different, because free capacity is often rate limited. This repo measures that from the outside and keeps the full history.
 
 ```
  Weekdays, discovery             Weekdays, benchmark
@@ -74,6 +74,8 @@ Raw rows are never deleted and measured values are not rewritten. New columns ar
 
 ## 🚀 Quick Start
 
+Needs Python 3.11 or newer.
+
 ### 1. Clone and install
 
 ```bash
@@ -104,7 +106,7 @@ python analyze.py --min-runs 1 --update-readme --write-pages
 
 ### 4. Deploy to GitHub Actions
 
-Add this secret to your repo (Slack webhooks `SLACK_WEBHOOK_AI_PIPELINES` and `SLACK_WEBHOOK_ALERTS` are optional):
+Add this secret to your repo (`PUSH_TOKEN`, a token with write access to contents, is optional and attributes the automated pushes to you. Slack webhooks `SLACK_WEBHOOK_AI_PIPELINES` and `SLACK_WEBHOOK_ALERTS` are optional):
 
 | Secret | Value |
 |--------|-------|
@@ -120,7 +122,7 @@ Live Pages mirror: https://mohabdelkarim.github.io/free-model-pulse/
 
 | Workflow | When | What |
 |----------|------|------|
-| `ci.yml` | pull requests and branch pushes | lint and unit tests |
+| `ci.yml` | pull requests and code changes on `main` | lint and unit tests |
 | `model-watch.yml` | weekdays | refresh the free model list |
 | `benchmark.yml` | weekdays | test, discover, benchmark, publish, commit |
 
@@ -153,7 +155,7 @@ Speed and correctness only compare runs of the current prompt (`prompts.json`, v
 
 1. One prompt, a few attempts per weekday: a small sample.
 2. Measured from GitHub Actions runners, so your network latency will differ.
-3. Free accounts have daily request limits, and provider capacity changes by the hour.
+3. The benchmark account has purchased OpenRouter credits, which raises the daily free request limit. A brand new account gets far fewer requests per day.
 4. The free catalog **changes without notice**.
 
 ---

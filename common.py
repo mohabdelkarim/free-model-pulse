@@ -140,7 +140,9 @@ def setup_logging(level: int = logging.INFO) -> logging.Logger:
 
 
 def get_logger(name: str = "free_model_pulse") -> logging.Logger:
-    return logging.getLogger(name)
+    """Child loggers inherit the handler and level that setup_logging() installs."""
+    root = "free_model_pulse"
+    return logging.getLogger(name if name == root else f"{root}.{name}")
 
 
 LOG = get_logger()

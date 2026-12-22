@@ -10,7 +10,7 @@ SITE_URL = "https://mohabdelkarim.github.io/free-model-pulse/"
 REPO_URL = "https://github.com/mohabdelkarim/free-model-pulse"
 TITLE = "Free Model Pulse: which free OpenRouter models answer right now"
 DESCRIPTION = (
-    "Every free LLM on OpenRouter, tested each weekday with a plain free API key: "
+    "Every free LLM on OpenRouter, tested each weekday through the public API: "
     "how often it answers, how often it is rate limited, and how fast it is."
 )
 OUTCOME_LABELS = {"ok": "answered", "limited": "rate limited", "fail": "failed"}
@@ -202,7 +202,7 @@ def render_site(entries: list[dict], updated: datetime, window_days: int, min_sa
 <body>
 <main>
 <h1>Which free models actually answer?</h1>
-<p class="lede">Every free model on OpenRouter, asked the same question each weekday with a plain free API key.
+<p class="lede">Every free model on OpenRouter, asked the same question each weekday through the public API.
 Last {window_days} days.</p>
 <p class="muted">Updated {updated.strftime("%Y %b %d %H:%M UTC")}</p>
 {_pick(entries)}

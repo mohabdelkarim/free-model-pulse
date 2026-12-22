@@ -12,8 +12,8 @@ on:
         default: false
 
 concurrency:
-  group: model-watch
-  cancel-in-progress: true
+  group: data-writes
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -22,6 +22,9 @@ jobs:
   discover:
     name: Discover Free Models
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SLACK_WEBHOOK_ALERTS: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
     outputs:
       catalog_id: ${{ steps.read.outputs.catalog_id }}
       total_models: ${{ steps.read.outputs.total_models }}
@@ -31,6 +34,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
+          token: ${{ secrets.PUSH_TOKEN || github.token }}
           fetch-depth: 0
 
       - name: Set up Python
@@ -88,8 +92,13 @@ jobs:
 
       - name: Commit catalog (always)
         run: |
-          git config user.name "MOHAbdelkarim"
-          git config user.email "mohaabdelkarim2@gmail.com"
+          if [ "$GITHUB_REPOSITORY_OWNER" = "mohabdelkarim" ]; then
+            git config user.name "MOHAbdelkarim"
+            git config user.email "mohaabdelkarim2@gmail.com"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          fi
           git add data/catalog/
           if git diff --cached --quiet; then
             echo "Nothing to commit. Catalog unchanged."
@@ -111,7 +120,7 @@ jobs:
           echo "| Run at | $(date -u +"%Y-%m-%d %H:%M UTC") |" >> $GITHUB_STEP_SUMMARY
 
       - name: Notify Slack on failure
-        if: failure()
+        if: failure() && env.SLACK_WEBHOOK_ALERTS != ''
         uses: slackapi/slack-github-action@v4.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
