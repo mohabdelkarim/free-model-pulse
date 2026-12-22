@@ -1,7 +1,7 @@
 {
-  "catalog_id": "64f56408fe30",
-  "timestamp": "2026-12-21T03:01:07.232755+00:00",
-  "total_models": 14,
+  "catalog_id": "77524f78d51b",
+  "timestamp": "2026-12-22T17:41:26.601791+00:00",
+  "total_models": 11,
   "models": [
     {
       "model_id": "prime-intellect/intellect-4:free",
@@ -47,79 +47,6 @@
       }
     },
     {
-      "model_id": "scaledown/toolcall-fast:free",
-      "display_name": "ScaleDown: Toolcall Fast (free)",
-      "canonical_family": "scaledown",
-      "context_length": 100000,
-      "created": 1797356898,
-      "description": "Toolcall-Fast is the same Constrained Decoding Model (CDM) as ScaleDown Toolcall, with input capped at 100k tokens so it responds with lower latency. It is constrained to the tools you...",
-      "pricing": {
-        "prompt": "0",
-        "completion": "0"
-      },
-      "top_provider": {
-        "context_length": 100000,
-        "max_completion_tokens": 90000,
-        "is_moderated": false
-      },
-      "supported_parameters": [
-        "tool_choice",
-        "tools"
-      ],
-      "architecture": {
-        "modality": "text->text",
-        "input_modalities": [
-          "text"
-        ],
-        "output_modalities": [
-          "text"
-        ],
-        "tokenizer": "Other",
-        "instruct_type": null
-      }
-    },
-    {
-      "model_id": "~recursive/flint-latest:free",
-      "display_name": "Recursive: Flint Latest (free)",
-      "canonical_family": "~recursive",
-      "context_length": 262144,
-      "created": 1796252847,
-      "description": "This model always redirects to the latest model in the Flint family.",
-      "pricing": {
-        "prompt": "0",
-        "completion": "0"
-      },
-      "top_provider": {
-        "context_length": 262144,
-        "max_completion_tokens": 235929,
-        "is_moderated": false
-      },
-      "supported_parameters": [
-        "include_reasoning",
-        "logprobs",
-        "max_tokens",
-        "reasoning",
-        "response_format",
-        "seed",
-        "stop",
-        "temperature",
-        "tools",
-        "top_logprobs",
-        "top_p"
-      ],
-      "architecture": {
-        "modality": "text->text",
-        "input_modalities": [
-          "text"
-        ],
-        "output_modalities": [
-          "text"
-        ],
-        "tokenizer": "Router",
-        "instruct_type": null
-      }
-    },
-    {
       "model_id": "recursive/flint-v1.1:free",
       "display_name": "Recursive: Flint 1.1 (free)",
       "canonical_family": "recursive",
@@ -147,38 +74,6 @@
         "tools",
         "top_logprobs",
         "top_p"
-      ],
-      "architecture": {
-        "modality": "text->text",
-        "input_modalities": [
-          "text"
-        ],
-        "output_modalities": [
-          "text"
-        ],
-        "tokenizer": "Other",
-        "instruct_type": null
-      }
-    },
-    {
-      "model_id": "scaledown/toolcall:free",
-      "display_name": "ScaleDown: Toolcall (free)",
-      "canonical_family": "scaledown",
-      "context_length": 1000000,
-      "created": 1796133865,
-      "description": "Toolcall is a Constrained Decoding Model (CDM) from ScaleDown. ScaleDown Toolcall is constrained to the tools you supply, so it never generates text or content: it only returns the tool...",
-      "pricing": {
-        "prompt": "0",
-        "completion": "0"
-      },
-      "top_provider": {
-        "context_length": 1000000,
-        "max_completion_tokens": 900000,
-        "is_moderated": false
-      },
-      "supported_parameters": [
-        "tool_choice",
-        "tools"
       ],
       "architecture": {
         "modality": "text->text",
@@ -242,6 +137,58 @@
       }
     },
     {
+      "model_id": "particle-ai/particle-1:free",
+      "display_name": "Particle AI: Particle-1 (free)",
+      "canonical_family": "particle-ai",
+      "context_length": 1048576,
+      "created": 1793207893,
+      "description": "Particle-1 is a token-efficient agentic coding model from Particle AI, post-trained on DeepSeek V4.1 Flash. It is suited for software engineering work such as terminal workflows, codebase changes, and data...",
+      "pricing": {
+        "prompt": "0",
+        "completion": "0"
+      },
+      "top_provider": {
+        "context_length": 1048576,
+        "max_completion_tokens": 943718,
+        "is_moderated": false
+      },
+      "supported_parameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "logit_bias",
+        "logprobs",
+        "max_tokens",
+        "min_p",
+        "parallel_tool_calls",
+        "presence_penalty",
+        "reasoning",
+        "reasoning_effort",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_logprobs",
+        "top_p"
+      ],
+      "architecture": {
+        "modality": "text+image->text",
+        "input_modalities": [
+          "text",
+          "image"
+        ],
+        "output_modalities": [
+          "text"
+        ],
+        "tokenizer": "Other",
+        "instruct_type": null
+      }
+    },
+    {
       "model_id": "nvidia/nemotron-3.5-super-vl:free",
       "display_name": "NVIDIA: Nemotron 3.5 Super VL (free)",
       "canonical_family": "nvidia",
@@ -280,53 +227,6 @@
           "text"
         ],
         "tokenizer": "Other",
-        "instruct_type": null
-      }
-    },
-    {
-      "model_id": "~z-ai/glm-latest:free",
-      "display_name": "Z.ai: GLM Latest (free)",
-      "canonical_family": "~z-ai",
-      "context_length": 1048576,
-      "created": 1787151053,
-      "description": "This model always redirects to the latest GLM model from Z.ai.",
-      "pricing": {
-        "prompt": "0",
-        "completion": "0"
-      },
-      "top_provider": {
-        "context_length": 1048576,
-        "max_completion_tokens": 943718,
-        "is_moderated": false
-      },
-      "supported_parameters": [
-        "frequency_penalty",
-        "include_reasoning",
-        "max_tokens",
-        "min_p",
-        "presence_penalty",
-        "reasoning",
-        "reasoning_effort",
-        "repetition_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_k",
-        "top_p"
-      ],
-      "architecture": {
-        "modality": "text->text",
-        "input_modalities": [
-          "text"
-        ],
-        "output_modalities": [
-          "text"
-        ],
-        "tokenizer": "Router",
         "instruct_type": null
       }
     },
