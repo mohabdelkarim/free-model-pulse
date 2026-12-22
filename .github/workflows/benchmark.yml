@@ -33,7 +33,28 @@ permissions:
   contents: write
 
 jobs:
+  # Never push as github-actions[bot]: without the owner's token, nothing runs.
+  gate:
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      ok: ${{ steps.check.outputs.ok }}
+    steps:
+      - id: check
+        env:
+          TOKEN: ${{ secrets.PUSH_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ "$OWNER" = "mohabdelkarim" ] && [ -z "$TOKEN" ]; then
+            echo "::warning::Paused. Add the PUSH_TOKEN secret, so that pushes are not made by github-actions[bot]."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
   run:
+    needs: gate
+    if: needs.gate.outputs.ok == 'true'
     name: Test then Benchmark then Analyze then Commit
     runs-on: ubuntu-latest
     timeout-minutes: 120
