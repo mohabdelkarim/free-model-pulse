@@ -161,8 +161,7 @@ jobs:
           TOP=$(python analyze.py --digest 2>/dev/null || echo "Benchmark completed")
           python slack_notify.py --digest \
             --title "free-model-pulse" \
-            --text "Most dependable free models (30 days):
-${TOP}" \
+            --text "$(printf 'Most dependable free models (30 days):\n%s' "$TOP")" \
             --webhook-env SLACK_WEBHOOK_AI_PIPELINES
 
       - name: Notify Slack on failure
