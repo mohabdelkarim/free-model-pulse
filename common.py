@@ -23,6 +23,22 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+
+def load_env(path: Path | None = None) -> None:
+    """Load KEY=VALUE lines from .env. Variables already set in the environment win."""
+    path = path or Path(__file__).with_name(".env")
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+load_env()
+
 DATA_DIR = Path(os.getenv("DATA_DIR", "data"))
 CATALOG_DIR = DATA_DIR / "catalog"
 RAW_DIR = DATA_DIR / "raw"
@@ -58,6 +74,11 @@ BENCHMARK_CSV_COLUMNS = [
     "cache_write_tokens",
     "reasoning_tokens",
     "cost",
+    # Added with benchmark v2. New columns go at the end so old files migrate in place.
+    "prompt_id",
+    "ttft_sec",
+    "answer_ok",
+    "rate_limit_source",
 ]
 
 INDEX_COLUMNS = [
@@ -68,9 +89,14 @@ INDEX_COLUMNS = [
     "total_runs",
     "successful_runs",
     "failed_runs",
+    "rate_limited_runs",
     "infra_runs",
     "success_rate",
     "error_rate",
+    "rate_limited_rate",
+    "answered_rate",
+    "correct_rate",
+    "ttft_sec_median",
     "availability",
     "latency_sec_avg",
     "latency_sec_median",
@@ -252,6 +278,10 @@ def ensure_csv_header(path: Path, columns: list[str]) -> bool:
 
         if header == columns:
             return False
+        if header and header == columns[: len(header)]:
+            # Schema grew at the end: add empty columns, keep every existing value.
+            atomic_csv_write(path, read_csv(path), columns)
+            return False
         raise ValueError(
             f"CSV header mismatch in {path}: got {header!r}, expected {list(columns)!r}. "
             "Refusing to overwrite existing data."
@@ -311,6 +341,7 @@ def sanitize_error_message(message: str, max_len: int = 200) -> str:
     )
     text = re.sub(r"sk-or-[A-Za-z0-9_-]+", "[redacted-key]", text)
     text = re.sub(r"\b[a-f0-9]{32,}\b", "[redacted-hex]", text, flags=re.IGNORECASE)
+    text = re.sub(r"\buser_[A-Za-z0-9]{10,}\b", "[redacted-user]", text)
     return text[:max_len]
 
 

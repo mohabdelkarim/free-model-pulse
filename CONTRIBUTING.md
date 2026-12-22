@@ -31,7 +31,8 @@ python analyze.py --min-runs 1 --update-readme --write-pages
 1. Discovery logic lives in `watch_models.py`.
 2. Benchmarks live in `benchmark.py`.
 3. Aggregation and published tables live in `analyze.py`.
-4. Shared helpers live in `common.py`.
+4. The site is rendered by `pages.py`.
+5. Shared helpers live in `common.py`.
 
 ## Pull requests
 

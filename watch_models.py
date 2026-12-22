@@ -10,6 +10,7 @@ Detects new/removed models and stores catalog history.
 import hashlib
 import json
 import os
+import sys
 import time
 from typing import Optional
 
@@ -50,7 +51,6 @@ CHAT_PARAM_MARKERS = frozenset({
     "max_tokens",
     "max_completion_tokens",
     "temperature",
-    "tools",
     "response_format",
 })
 
@@ -72,7 +72,7 @@ def get_api_headers() -> dict:
     site_email = os.getenv("OPENROUTER_SITE_EMAIL")
     if site_url:
         headers["HTTP-Referer"] = site_url
-    if site_email:
+    if site_url or site_email:
         headers["X-Title"] = "Free Model Pulse"
     return headers
 
@@ -165,6 +165,10 @@ def is_benchmarkable(model: dict) -> tuple[bool, str]:
 
     if not model_id:
         return False, "empty model id"
+
+    # "~vendor/name-latest" aliases point at a model that is already listed.
+    if model_id.startswith("~"):
+        return False, "alias of another model"
 
     if "free" in model_id.lower() and "/" not in model_id:
         return False, "id contains 'free' without provider prefix"
@@ -359,7 +363,9 @@ def discover_models(force: bool = False) -> dict:
     free_models = filter_free_models(models_data)
 
     if len(free_models) == 0:
-        LOG.warning("No free models found. OpenRouter catalog may have changed.")
+        # Never overwrite a good catalog with an empty one.
+        LOG.error("No free models found. OpenRouter catalog may have changed.")
+        return {"success": False, "error": "No free models found"}
 
     catalog_id = generate_catalog_id(free_models)
 
@@ -411,6 +417,8 @@ def main():
     setup_logging()
     result = discover_models(force=args.force)
     print(json.dumps(result, indent=2))
+    if not result.get("success"):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
