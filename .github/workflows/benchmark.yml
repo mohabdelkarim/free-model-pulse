@@ -38,7 +38,7 @@ jobs:
     if: github.repository == 'mohabdelkarim/free-model-pulse' && github.ref == 'refs/heads/main'
     name: Test then Benchmark then Analyze then Commit
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
 
     steps:
       - name: Checkout

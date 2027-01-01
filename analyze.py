@@ -163,7 +163,9 @@ def aggregate_model_metrics(
         failures = len(statuses) - successes - rate_limited - infra
 
         ok = [r for r, s in zip(model_rows, statuses) if s == "success"]
-        timed = [r for r in ok if same_text(r) and safe_float(r.get("latency_sec")) > 0]
+        # A reply cut at our token limit has no full reply time.
+        timed = [r for r in ok if same_text(r) and r.get("finish_reason") != "length"
+                 and safe_float(r.get("latency_sec")) > 0]
         latencies = [safe_float(r["latency_sec"]) for r in timed]
         ttfts = [safe_float(r.get("ttft_sec")) for r in timed if safe_float(r.get("ttft_sec")) > 0]
         tps = [safe_int(r.get("completion_tokens")) / safe_float(r["latency_sec"])

@@ -33,7 +33,7 @@ python analyze.py --min-runs 1 --update-readme --write-pages
 3. Aggregation and published tables live in `analyze.py`.
 4. The site is rendered by `pages.py`.
 5. Shared helpers live in `common.py`.
-6. `prompts.json`: raise the first version number when a prompt text changes, the second when only its check changes.
+6. `prompts.json`: raise the first version number when a prompt text changes, the second when only its check or the token limit changes.
 7. Dependencies: edit the `.in` files, then lock them again:
 
 ```bash

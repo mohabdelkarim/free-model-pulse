@@ -17,7 +17,7 @@ Availability and speed of the free text models on OpenRouter, measured with real
 | 1 | [NVIDIA: Nemotron 3.5 Super VL](https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free) | 100% (17/17) | 100% | 0% | 100% | 0.53s | 4.68s | 122 | 3 |
 | 2 | [NVIDIA: Nemotron 3 Nano Omni](https://openrouter.ai/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free) | 100% (17/17) | 100% | 0% | 100% | 0.28s | 4.90s | 105 | 3 |
 | 3 | [Recursive: Flint 1.1](https://openrouter.ai/recursive/flint-v1.1:free) | 100% (17/17) | 100% | 0% | 100% | 0.96s | 12.12s | 30 | 3 |
-| 4 | [NVIDIA: Nemotron 3.5 Lightning](https://openrouter.ai/nvidia/nemotron-3.5-lightning:free) | 100% (17/17) | 100% | 0% | 0% | 0.30s | 19.68s | 71 | 3 |
+| 4 | [NVIDIA: Nemotron 3.5 Lightning](https://openrouter.ai/nvidia/nemotron-3.5-lightning:free) | 100% (17/17) | 100% | 0% | 0% | 0.34s | 20.46s | 65 | 2 |
 | 5 | [NVIDIA: Nemotron 3 Ultra](https://openrouter.ai/nvidia/nemotron-3-ultra-550b-a55b:free) | 88% (15/17) | 88% | 0% | 100% | 0.52s | 3.63s | 112 | 3 |
 | 6 | [Particle AI: Particle-1](https://openrouter.ai/particle-ai/particle-1:free) | 88% (7/8) | 100% | 12% | 100% | 0.45s | 3.97s | 65 | 2 |
 | 7 | [LiquidAI: LFM3-1.7B](https://openrouter.ai/liquid/lfm-3-1.7b:free) | 82% (14/17) | 88% | 6% | 100% | 0.44s | 7.65s | 208 | 1 |
@@ -62,7 +62,7 @@ Schedules are set for 12:23 UTC (discovery) and 00:17 UTC (benchmark), Monday to
 ### What stops a bad publish
 
 - **Free means free.** A model is tested only when OpenRouter lists its prompt and completion price and every price is exactly zero. Missing, negative or unreadable prices do not count as free. Any reported charge stops the run.
-- **A broken list is refused.** An empty list, or one that lost more than half its models, does not replace the last good one. If the drop is real, run the workflow with `force` (discovery) or `force_catalog` (benchmark).
+- **A broken list is refused.** An empty list, or one that lost more than half its models, does not replace the last good one. If the smaller list is still there after 4 days, it is accepted. To accept it sooner, run the workflow with `force` (discovery) or `force_catalog` (benchmark).
 - **All or nothing.** README, page and JSON come from one snapshot. If analysis fails, none of them change and the run turns red.
 - **Old data looks old.** The time shown is when models were last measured, not when the page was built. Discovery fails if a scheduled weekday passed without a measurement.
 - **Results survive a failed push.** They are attached to the workflow run as `unpublished-results`.
@@ -163,7 +163,7 @@ All numbers cover the last **30 days**.
 | **Timed replies** | How many replies the three speed numbers rest on. With only a few, expect them to move. |
 | **new** | Fewer than 5 attempts, so not ranked yet. |
 
-An attempt is one model in one run, after up to 3 requests. The raw data has the number of requests (`http_requests`) and the time including waits (`wall_time_sec`) for runs from 2027 on. A reply that is cut off before it ends counts as a failure. The 95th percentile appears in the data from 20 timed replies.
+An attempt is one model in one run, after up to 3 requests. The raw data has the number of requests (`http_requests`) and the time including waits (`wall_time_sec`) for runs from 2027 on. A reply whose connection breaks before it ends counts as a failure. A reply that reaches the limit of 4,096 tokens counts as answered, but fails the check and is not timed. The 95th percentile appears in the data from 20 timed replies.
 
 Speed only compares runs with the same prompt text (first number of the version in `prompts.json`). **Check passed** only compares runs with the same check (full version). Older runs still count for availability.
 

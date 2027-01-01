@@ -108,6 +108,13 @@ class TestCatalog(unittest.TestCase):
         self.assertTrue(self.discover(many[:2], force=True)["success"])
         self.assertEqual(self.saved()["total_models"], 2)
 
+    def test_a_lasting_drop_is_accepted_without_help(self):
+        many = [api_model(f"a/{i}:free") for i in range(11)]
+        self.discover(many)
+        common.save_json(self.current, {**self.saved(), "last_checked_at": "2026-01-01T00:00:00+00:00"})
+        self.assertTrue(self.discover(many[:2])["success"])
+        self.assertEqual(self.saved()["total_models"], 2)
+
     def test_workflow_outputs_come_from_this_run(self):
         out = self.current.with_name("out.txt")
         self.discover([api_model()])
@@ -226,6 +233,13 @@ class TestRunBenchmark(unittest.TestCase):
         result, _ = self.run_with(self.models(2), {"status": "success", "cost": ""})
         self.assertTrue(result["success"])
 
+    def test_rate_limit_pauses_have_a_total_limit(self):
+        with patch("time.sleep") as sleep:
+            self.run_with(self.models(60), {"status": "rate_limited", "error_message": "429"})
+        pauses = sum(c.args[0] for c in sleep.call_args_list if c.args[0] >= benchmark.CIRCUIT_BREAKER_PAUSE)
+        self.assertGreater(pauses, 0)
+        self.assertLessEqual(pauses, benchmark.CIRCUIT_BREAKER_TOTAL_PAUSE)
+
     def test_new_only_skips_models_that_already_have_results(self):
         with patch.object(benchmark, "read_csv", return_value=[{"model_id": "a/0:free"}]):
             fresh = benchmark.never_benchmarked(self.models(2))
@@ -267,6 +281,10 @@ class TestStatistics(unittest.TestCase):
         m = self.metrics([raw(version="2.0.0", answer_ok="1"), raw(answer_ok="0"), raw(prompt_id="other")])
         self.assertEqual((m["correct_rate"], m["checked_runs"]), (0.0, 1))
         self.assertEqual(m["timing_samples"], 2)  # same prompt text, so timings still compare
+
+    def test_replies_cut_at_the_token_limit_are_not_timed(self):
+        m = self.metrics([raw(finish_reason="length"), raw(finish_reason="stop")])
+        self.assertEqual((m["successful_runs"], m["timing_samples"]), (2, 1))
 
     def test_p95_needs_twenty_samples(self):
         self.assertIsNone(self.metrics([raw() for _ in range(19)])["latency_sec_p95"])
