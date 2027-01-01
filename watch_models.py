@@ -9,6 +9,7 @@ Detects new/removed models and stores catalog history.
 
 import hashlib
 import json
+import math
 import os
 import sys
 import time
@@ -20,9 +21,13 @@ from common import (
     CURRENT_MODELS_FILE,
     HISTORY_FILE,
     append_jsonl,
+    compute_backoff_delay,
+    get_api_headers,
     get_logger,
     load_json,
     now_iso,
+    safe_int,
+    sanitize_error_message,
     save_json,
     setup_logging,
 )
@@ -30,9 +35,14 @@ from common import (
 OPENROUTER_API_URL = "https://openrouter.ai/api/v1/models"
 REQUEST_TIMEOUT = 30
 MAX_RETRIES = 3
-RETRY_DELAY_BASE = 2
-MAX_RETRY_DELAY = 60
 RETRY_BUDGET_SEC = 120
+
+# A list this much smaller than the last one is more likely a bad response than real
+# churn. The largest real drop so far left 56% of the models. --force accepts it.
+MIN_KEPT_SHARE = 0.5
+
+# Only charged when a request asks for web search, which the benchmark never does.
+OPTIONAL_PRICES = {"web_search"}
 
 OPENROUTER_ROUTER_PATTERNS = [
     "openrouter/free",
@@ -64,30 +74,8 @@ BLOCKLIST_KEYWORDS = [
 LOG = get_logger("watch_models")
 
 
-def get_api_headers() -> dict:
-    headers = {
-        "Authorization": f"Bearer {os.getenv('OPENROUTER_API_KEY')}",
-    }
-    site_url = os.getenv("OPENROUTER_SITE_URL")
-    site_email = os.getenv("OPENROUTER_SITE_EMAIL")
-    if site_url:
-        headers["HTTP-Referer"] = site_url
-    if site_url or site_email:
-        headers["X-Title"] = "Free Model Pulse"
-    return headers
-
-
 def is_retryable_status(status_code: int) -> bool:
     return status_code == 429 or (500 <= status_code < 600)
-
-
-def compute_backoff_delay(attempt: int, retry_after: Optional[int] = None) -> float:
-    if retry_after and retry_after > 0:
-        return min(retry_after, MAX_RETRY_DELAY)
-
-    delay = RETRY_DELAY_BASE * (2 ** attempt)
-    jitter = delay * 0.1 * (int(hashlib.md5(str(time.time()).encode()).hexdigest()[:2], 16) % 10)
-    return min(delay + jitter, MAX_RETRY_DELAY)
 
 
 def fetch_models_with_retry(retries: int = MAX_RETRIES) -> Optional[dict]:
@@ -109,7 +97,7 @@ def fetch_models_with_retry(retries: int = MAX_RETRIES) -> Optional[dict]:
             )
 
             if response.status_code == 429:
-                retry_after = int(response.headers.get("Retry-After", 0))
+                retry_after = safe_int(response.headers.get("Retry-After"))
                 delay = compute_backoff_delay(attempt, retry_after)
                 LOG.warning("Rate limited. Attempt %d/%d. Waiting %.1fs (budget: %.1fs remaining)",
                            attempt + 1, retries, delay, RETRY_BUDGET_SEC - elapsed)
@@ -124,7 +112,7 @@ def fetch_models_with_retry(retries: int = MAX_RETRIES) -> Optional[dict]:
                 continue
 
             if response.status_code != 200:
-                LOG.error("API error %d: %s", response.status_code, response.text[:200])
+                LOG.error("API error %d: %s", response.status_code, sanitize_error_message(response.text))
                 return None
 
             LOG.info("Successfully fetched models from OpenRouter")
@@ -142,14 +130,14 @@ def fetch_models_with_retry(retries: int = MAX_RETRIES) -> Optional[dict]:
         except requests.exceptions.ConnectionError as e:
             delay = compute_backoff_delay(attempt)
             LOG.warning("Connection failed: %s. Attempt %d/%d. Waiting %.1fs",
-                       str(e)[:100], attempt + 1, retries, delay)
+                       sanitize_error_message(str(e), 100), attempt + 1, retries, delay)
             if attempt < retries - 1:
                 time.sleep(delay)
                 continue
             LOG.error("All retry attempts exhausted due to connection error")
 
         except requests.exceptions.RequestException as e:
-            LOG.error("Request failed: %s", str(e)[:200])
+            LOG.error("Request failed: %s", sanitize_error_message(str(e)))
             return None
 
     LOG.error("Failed to fetch models after %d attempts", retries)
@@ -158,6 +146,26 @@ def fetch_models_with_retry(retries: int = MAX_RETRIES) -> Optional[dict]:
 
 def fetch_models() -> Optional[dict]:
     return fetch_models_with_retry()
+
+
+def is_zero_price(pricing) -> bool:
+    """True only when prompt and completion are listed and every price is exactly zero.
+
+    Missing, negative (OpenRouter uses -1 for "varies"), NaN and unreadable prices are
+    unknown, and unknown is not free.
+    """
+    if not isinstance(pricing, dict) or not {"prompt", "completion"} <= pricing.keys():
+        return False
+    for key, value in pricing.items():
+        if key in OPTIONAL_PRICES:
+            continue
+        try:
+            price = math.nan if isinstance(value, bool) else float(value)
+        except (TypeError, ValueError):
+            return False
+        if price != 0:
+            return False
+    return True
 
 
 def is_benchmarkable(model: dict) -> tuple[bool, str]:
@@ -220,14 +228,8 @@ def is_benchmarkable(model: dict) -> tuple[bool, str]:
             return False, "missing chat completion parameters"
 
     # --- Pricing check ---
-    pricing = model.get("pricing", {})
-    try:
-        prompt_price = float(pricing.get("prompt", 0))
-        completion_price = float(pricing.get("completion", 0))
-        if prompt_price > 0 or completion_price > 0:
-            return False, "model is not free"
-    except (ValueError, TypeError):
-        return False, "invalid pricing data"
+    if not is_zero_price(model.get("pricing")):
+        return False, "model is not free, or its price is unknown"
 
     return True, ""
 
@@ -274,6 +276,7 @@ def normalize_model(model: dict) -> dict:
         "top_provider": model.get("top_provider", {}),
         "supported_parameters": model.get("supported_parameters", []),
         "architecture": model.get("architecture", {}),
+        "is_open_weight": model.get("is_open_weight"),
     }
 
 
@@ -299,24 +302,22 @@ def save_current_catalog(
     action: str = "snapshot",
     changes: Optional[dict] = None,
 ) -> None:
+    """Save normalized models as the current catalog and log the change."""
     timestamp = now_iso()
-    normalized = [normalize_model(m) for m in models]
-
-    catalog = {
+    save_json(CURRENT_MODELS_FILE, {
         "catalog_id": catalog_id,
         "timestamp": timestamp,
-        "total_models": len(normalized),
-        "models": normalized,
-    }
-
-    save_json(CURRENT_MODELS_FILE, catalog)
+        "last_checked_at": timestamp,
+        "total_models": len(models),
+        "models": models,
+    })
 
     history_entry = {
         "catalog_id": catalog_id,
         "timestamp": timestamp,
         "action": action,
-        "total_models": len(normalized),
-        "model_ids": sorted([m["model_id"] for m in normalized]),
+        "total_models": len(models),
+        "model_ids": sorted(m["model_id"] for m in models),
     }
     if changes is not None:
         history_entry["changes"] = changes
@@ -324,26 +325,20 @@ def save_current_catalog(
 
 
 def detect_changes(old_catalog: Optional[dict], new_models: list[dict]) -> dict:
-    if old_catalog is None:
-        return {
-            "has_changes": True,
-            "new_models": [_get_model_id(m) for m in new_models if isinstance(m, dict)],
-            "removed_models": [],
-            "total_new": len(new_models),
-            "total_removed": 0,
-        }
+    """Compare normalized models: which were added, removed, or kept with new metadata."""
+    old_models = (old_catalog or {}).get("models", [])
+    old = {_get_model_id(m): m for m in old_models if isinstance(m, dict)}
+    new = {_get_model_id(m): m for m in new_models if isinstance(m, dict)}
 
-    old_models = old_catalog.get("models", [])
-    old_ids = set(_get_model_id(m) for m in old_models if isinstance(m, dict))
-    new_ids = set(_get_model_id(m) for m in new_models if isinstance(m, dict))
-
-    added = sorted(new_ids - old_ids)
-    removed = sorted(old_ids - new_ids)
+    added = sorted(new.keys() - old.keys())
+    removed = sorted(old.keys() - new.keys())
+    changed = sorted(mid for mid in new.keys() & old.keys() if new[mid] != old[mid])
 
     return {
-        "has_changes": bool(added or removed),
+        "has_changes": bool(added or removed or changed),
         "new_models": added,
         "removed_models": removed,
+        "changed_models": changed,
         "total_new": len(added),
         "total_removed": len(removed),
     }
@@ -357,46 +352,31 @@ def discover_models(force: bool = False) -> dict:
         LOG.error("Failed to fetch models from OpenRouter")
         return {"success": False, "error": "API fetch failed"}
 
-    all_models = models_data.get("data", [])
-    LOG.info("Received %d models from API", len(all_models))
-
-    free_models = filter_free_models(models_data)
-
-    if len(free_models) == 0:
+    models = [normalize_model(m) for m in filter_free_models(models_data)]
+    if not models:
         # Never overwrite a good catalog with an empty one.
         LOG.error("No free models found. OpenRouter catalog may have changed.")
         return {"success": False, "error": "No free models found"}
 
-    catalog_id = generate_catalog_id(free_models)
-
     old_catalog = load_current_catalog()
-    old_catalog_id = old_catalog.get("catalog_id") if old_catalog else None
+    old_total = len(old_catalog.get("models", [])) if old_catalog else 0
+    if len(models) < old_total * MIN_KEPT_SHARE and not force:
+        error = f"Free models fell from {old_total} to {len(models)}. Keeping the old list; use --force if this is real."
+        LOG.error(error)
+        return {"success": False, "error": error}
 
-    if catalog_id == old_catalog_id and not force:
-        LOG.info("Catalog unchanged (ID: %s). No action needed.", catalog_id)
-        return {
-            "success": True,
-            "catalog_id": catalog_id,
-            "has_changes": False,
-            "new_models": [],
-            "removed_models": [],
-            "total_models": len(free_models),
-        }
+    catalog_id = generate_catalog_id(models)
+    changes = detect_changes(old_catalog, models)
 
-    changes = detect_changes(old_catalog, free_models)
-    action = "update" if old_catalog else "initial"
-    save_current_catalog(free_models, catalog_id, action=action, changes=changes)
-
-    LOG.info("Catalog saved: %s", catalog_id)
-    if changes["has_changes"]:
-        if changes["total_new"] > 0:
-            LOG.info("New models detected: %d", changes["total_new"])
-            for m in changes["new_models"]:
-                LOG.info("  + %s", m)
-        if changes["total_removed"] > 0:
-            LOG.info("Removed models: %d", changes["total_removed"])
-            for m in changes["removed_models"]:
-                LOG.info("  - %s", m)
+    if old_catalog and not changes["has_changes"] and not force:
+        LOG.info("Catalog unchanged (ID: %s)", catalog_id)
+        save_json(CURRENT_MODELS_FILE, {**old_catalog, "last_checked_at": now_iso()})
+    else:
+        save_current_catalog(models, catalog_id, action="update" if old_catalog else "initial", changes=changes)
+        LOG.info("Catalog saved: %s", catalog_id)
+        for sign, key in (("+", "new_models"), ("-", "removed_models"), ("~", "changed_models")):
+            for model_id in changes[key]:
+                LOG.info("  %s %s", sign, model_id)
 
     return {
         "success": True,
@@ -404,14 +384,28 @@ def discover_models(force: bool = False) -> dict:
         "has_changes": changes["has_changes"],
         "new_models": changes["new_models"],
         "removed_models": changes["removed_models"],
-        "total_models": len(free_models),
+        "changed_models": changes["changed_models"],
+        "total_models": len(models),
     }
+
+
+def write_workflow_outputs(result: dict) -> None:
+    """Hand this run's result to GitHub Actions, so the workflow does not work it out again."""
+    path = os.getenv("GITHUB_OUTPUT")
+    if not path:
+        return
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(f"catalog_id={result['catalog_id']}\n")
+        f.write(f"total_models={result['total_models']}\n")
+        f.write(f"has_changes={str(result['has_changes']).lower()}\n")
+        for key in ("new_models", "removed_models", "changed_models"):
+            f.write(f"{key}={len(result[key])}\n")
 
 
 def main():
     import argparse
     parser = argparse.ArgumentParser(description="Discover and watch free models from OpenRouter")
-    parser.add_argument("--force", action="store_true", help="Force re-fetch even if catalog unchanged")
+    parser.add_argument("--force", action="store_true", help="Save the list even if it is unchanged or much smaller than before")
     args = parser.parse_args()
 
     setup_logging()
@@ -419,6 +413,7 @@ def main():
     print(json.dumps(result, indent=2))
     if not result.get("success"):
         sys.exit(1)
+    write_workflow_outputs(result)
 
 
 if __name__ == "__main__":

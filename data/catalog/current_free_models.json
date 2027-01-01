@@ -1,6 +1,7 @@
 {
   "catalog_id": "77524f78d51b",
-  "timestamp": "2026-12-22T17:41:26.601791+00:00",
+  "timestamp": "2027-01-01T19:48:38.744403+00:00",
+  "last_checked_at": "2027-01-01T19:48:38.744403+00:00",
   "total_models": 11,
   "models": [
     {
@@ -44,7 +45,8 @@
         ],
         "tokenizer": "Other",
         "instruct_type": null
-      }
+      },
+      "is_open_weight": true
     },
     {
       "model_id": "recursive/flint-v1.1:free",
@@ -85,7 +87,8 @@
         ],
         "tokenizer": "Other",
         "instruct_type": null
-      }
+      },
+      "is_open_weight": true
     },
     {
       "model_id": "liquid/lfm-3-1.7b:free",
@@ -110,6 +113,7 @@
         "max_completion_tokens",
         "max_tokens",
         "min_p",
+        "parallel_tool_calls",
         "presence_penalty",
         "reasoning",
         "repetition_penalty",
@@ -134,7 +138,8 @@
         ],
         "tokenizer": "Other",
         "instruct_type": null
-      }
+      },
+      "is_open_weight": true
     },
     {
       "model_id": "particle-ai/particle-1:free",
@@ -186,7 +191,8 @@
         ],
         "tokenizer": "Other",
         "instruct_type": null
-      }
+      },
+      "is_open_weight": false
     },
     {
       "model_id": "nvidia/nemotron-3.5-super-vl:free",
@@ -228,7 +234,8 @@
         ],
         "tokenizer": "Other",
         "instruct_type": null
-      }
+      },
+      "is_open_weight": true
     },
     {
       "model_id": "z-ai/glm-5.3:free",
@@ -275,7 +282,8 @@
         ],
         "tokenizer": "Other",
         "instruct_type": null
-      }
+      },
+      "is_open_weight": true
     },
     {
       "model_id": "nvidia/nemotron-3.5-lightning:free",
@@ -313,7 +321,8 @@
         ],
         "tokenizer": "Other",
         "instruct_type": null
-      }
+      },
+      "is_open_weight": true
     },
     {
       "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free",
@@ -352,7 +361,8 @@
         ],
         "tokenizer": "Other",
         "instruct_type": null
-      }
+      },
+      "is_open_weight": true
     },
     {
       "model_id": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
@@ -393,7 +403,8 @@
         ],
         "tokenizer": "Other",
         "instruct_type": null
-      }
+      },
+      "is_open_weight": true
     },
     {
       "model_id": "google/gemma-4-26b-a4b-it:free",
@@ -434,7 +445,8 @@
         ],
         "tokenizer": "Gemma",
         "instruct_type": null
-      }
+      },
+      "is_open_weight": true
     },
     {
       "model_id": "google/gemma-4-31b-it:free",
@@ -475,7 +487,8 @@
         ],
         "tokenizer": "Gemma",
         "instruct_type": null
-      }
+      },
+      "is_open_weight": true
     }
   ]
 }

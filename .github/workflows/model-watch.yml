@@ -3,7 +3,7 @@ name: 🔍 Model Discovery
 on:
   schedule:
     # Once daily Mon-Fri (UTC). No weekend runs; keeps Level 1-2 base quiet.
-    - cron: '0 12 * * 1-5'
+    - cron: '23 12 * * 1-5'
   workflow_dispatch:
     inputs:
       force:
@@ -24,12 +24,10 @@ jobs:
     name: Discover Free Models
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      SLACK_WEBHOOK_ALERTS: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
     outputs:
-      catalog_id: ${{ steps.read.outputs.catalog_id }}
-      total_models: ${{ steps.read.outputs.total_models }}
-      has_changes: ${{ steps.read.outputs.has_changes }}
+      catalog_id: ${{ steps.discover.outputs.catalog_id }}
+      total_models: ${{ steps.discover.outputs.total_models }}
+      has_changes: ${{ steps.discover.outputs.has_changes }}
 
     steps:
       - name: Checkout
@@ -40,7 +38,10 @@ jobs:
       - name: Verify publishing identity
         env:
           GH_TOKEN: ${{ secrets.PUSH_TOKEN }}
-        run: bash .github/owner-git.sh
+        run: |
+          source .github/owner-git.sh
+          # Prove the token can write before doing any work.
+          git push --dry-run origin HEAD:refs/heads/write-access-check
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -48,9 +49,10 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install requests
+        run: pip install --require-hashes -r requirements.txt
 
       - name: Discover models
+        id: discover
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENROUTER_SITE_URL: ${{ vars.OPENROUTER_SITE_URL }}
@@ -62,42 +64,11 @@ jobs:
             python watch_models.py
           fi
 
-      - name: Read catalog output
-        id: read
-        run: |
-          python - <<'EOF'
-          import json, os
-          with open('data/catalog/current_free_models.json') as f:
-              data = json.load(f)
-          catalog_id = data.get('catalog_id', '')
-          total = data.get('total_models', 0)
-
-          prev_ids = set()
-          hist = 'data/catalog/free_models_history.jsonl'
-          if os.path.exists(hist):
-              with open(hist) as f:
-                  lines = [l for l in f.read().splitlines() if l.strip()]
-              for line in reversed(lines[:-1]):
-                  entry = json.loads(line)
-                  if entry.get('catalog_id') == catalog_id:
-                      continue
-                  ids = entry.get('model_ids') or []
-                  if ids:
-                      prev_ids = set(ids)
-                      break
-          curr_ids = set(m['model_id'] for m in data.get('models', []))
-          new_count = len(curr_ids - prev_ids)
-
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
-              f.write(f'catalog_id={catalog_id}\n')
-              f.write(f'total_models={total}\n')
-              f.write(f'has_changes={str(new_count > 0).lower()}\n')
-          print(f'catalog_id={catalog_id}  total={total}  new={new_count}')
-          EOF
-
+      # An unchanged list only gets a new check time, which is not worth a commit.
       - name: Commit catalog changes
+        if: ${{ steps.discover.outputs.has_changes == 'true' || inputs.force }}
         env:
-          MODEL_COUNT: ${{ steps.read.outputs.total_models }}
+          MODEL_COUNT: ${{ steps.discover.outputs.total_models }}
           GH_TOKEN: ${{ secrets.PUSH_TOKEN }}
         run: |
           source .github/owner-git.sh
@@ -116,21 +87,22 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Field | Value |" >> $GITHUB_STEP_SUMMARY
           echo "|-------|-------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Catalog ID | \`${{ steps.read.outputs.catalog_id }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| Total free models | **${{ steps.read.outputs.total_models }}** |" >> $GITHUB_STEP_SUMMARY
-          echo "| Changes detected | ${{ steps.read.outputs.has_changes }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Catalog ID | \`${{ steps.discover.outputs.catalog_id }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Total free models | **${{ steps.discover.outputs.total_models }}** |" >> $GITHUB_STEP_SUMMARY
+          echo "| Added | ${{ steps.discover.outputs.new_models }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Removed | ${{ steps.discover.outputs.removed_models }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Details changed | ${{ steps.discover.outputs.changed_models }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Run at | $(date -u +"%Y-%m-%d %H:%M UTC") |" >> $GITHUB_STEP_SUMMARY
 
+      # A skipped or broken benchmark can look green. This looks at the data instead.
+      - name: Check that measurements are up to date
+        run: python analyze.py --check-fresh
+
       - name: Notify Slack on failure
-        if: failure() && env.SLACK_WEBHOOK_ALERTS != ''
-        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
-        with:
-          webhook: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
-          webhook-type: incoming-webhook
-          payload: |
-            text: "CI failed: ${{ github.repository }} / ${{ github.workflow }}"
-            blocks:
-              - type: section
-                text:
-                  type: mrkdwn
-                  text: "*${{ github.repository }}* — `${{ github.workflow }}` failed\n<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View run>"
+        if: failure()
+        env:
+          SLACK_WEBHOOK_ALERTS: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 slack_notify.py --webhook-env SLACK_WEBHOOK_ALERTS \
+            --text "$GITHUB_REPOSITORY: $GITHUB_WORKFLOW failed. $RUN_URL"

@@ -1,5 +1,7 @@
 {
-  "updated_at": "2027-01-01T12:54:35+00:00",
+  "updated_at": "2027-01-01T19:49:40+00:00",
+  "measured_at": "2027-01-01T12:54:35+00:00",
+  "catalog_checked_at": "2027-01-01T19:48:38+00:00",
   "window_days": 30,
   "min_attempts_to_rank": 5,
   "models": [
@@ -14,9 +16,19 @@
       "correct_rate": 1.0,
       "ttft_sec": 0.447,
       "latency_sec": 7.056,
-      "latency_p95_sec": 10.298,
+      "latency_p95_sec": null,
       "tokens_per_sec": 107.06,
-      "attempts": 17,
+      "answers": 16,
+      "attempts": 16,
+      "timing_samples": 2,
+      "checked_runs": 2,
+      "capabilities": [
+        "tools",
+        "json",
+        "images",
+        "open"
+      ],
+      "last_tested_at": "2027-01-01T12:50:47.398929+00:00",
       "released": "2026-10"
     },
     {
@@ -30,9 +42,18 @@
       "correct_rate": 1.0,
       "ttft_sec": 0.58,
       "latency_sec": 8.058,
-      "latency_p95_sec": 11.745,
+      "latency_p95_sec": null,
       "tokens_per_sec": 100.37,
-      "attempts": 17,
+      "answers": 16,
+      "attempts": 16,
+      "timing_samples": 2,
+      "checked_runs": 2,
+      "capabilities": [
+        "tools",
+        "images",
+        "open"
+      ],
+      "last_tested_at": "2027-01-01T12:52:56.694366+00:00",
       "released": "2026-04"
     },
     {
@@ -46,9 +67,17 @@
       "correct_rate": 1.0,
       "ttft_sec": 0.339,
       "latency_sec": 20.461,
-      "latency_p95_sec": 21.706,
+      "latency_p95_sec": null,
       "tokens_per_sec": 65.05,
-      "attempts": 17,
+      "answers": 16,
+      "attempts": 16,
+      "timing_samples": 2,
+      "checked_runs": 2,
+      "capabilities": [
+        "tools",
+        "open"
+      ],
+      "last_tested_at": "2027-01-01T12:52:33.765060+00:00",
       "released": "2026-08"
     },
     {
@@ -62,9 +91,17 @@
       "correct_rate": 1.0,
       "ttft_sec": 0.984,
       "latency_sec": 23.418,
-      "latency_p95_sec": 39.83,
+      "latency_p95_sec": null,
       "tokens_per_sec": 26.31,
+      "answers": 16,
       "attempts": 16,
+      "timing_samples": 2,
+      "checked_runs": 2,
+      "capabilities": [
+        "tools",
+        "open"
+      ],
+      "last_tested_at": "2027-01-01T12:50:07.163852+00:00",
       "released": "2026-12"
     },
     {
@@ -72,15 +109,23 @@
       "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free",
       "name": "NVIDIA: Nemotron 3 Ultra",
       "context_length": 1000000,
-      "answered_rate": 0.8824,
-      "success_rate": 0.8824,
+      "answered_rate": 0.875,
+      "success_rate": 0.875,
       "rate_limited_rate": 0.0,
       "correct_rate": 1.0,
       "ttft_sec": 0.532,
       "latency_sec": 5.783,
-      "latency_p95_sec": 9.011,
+      "latency_p95_sec": null,
       "tokens_per_sec": 108.54,
-      "attempts": 17,
+      "answers": 14,
+      "attempts": 16,
+      "timing_samples": 2,
+      "checked_runs": 2,
+      "capabilities": [
+        "tools",
+        "open"
+      ],
+      "last_tested_at": "2027-01-01T12:52:44.320951+00:00",
       "released": "2026-06"
     },
     {
@@ -94,9 +139,18 @@
       "correct_rate": 1.0,
       "ttft_sec": 0.543,
       "latency_sec": 2.708,
-      "latency_p95_sec": 2.708,
+      "latency_p95_sec": null,
       "tokens_per_sec": 87.15,
+      "answers": 6,
       "attempts": 7,
+      "timing_samples": 1,
+      "checked_runs": 1,
+      "capabilities": [
+        "tools",
+        "json",
+        "images"
+      ],
+      "last_tested_at": "2027-01-01T12:50:35.583556+00:00",
       "released": "2026-10"
     },
     {
@@ -104,15 +158,24 @@
       "model_id": "liquid/lfm-3-1.7b:free",
       "name": "LiquidAI: LFM3-1.7B",
       "context_length": 262144,
-      "answered_rate": 0.8235,
-      "success_rate": 0.875,
-      "rate_limited_rate": 0.0588,
+      "answered_rate": 0.8125,
+      "success_rate": 0.8667,
+      "rate_limited_rate": 0.0625,
       "correct_rate": null,
       "ttft_sec": null,
       "latency_sec": null,
       "latency_p95_sec": null,
       "tokens_per_sec": null,
-      "attempts": 17,
+      "answers": 13,
+      "attempts": 16,
+      "timing_samples": 0,
+      "checked_runs": 0,
+      "capabilities": [
+        "tools",
+        "json",
+        "open"
+      ],
+      "last_tested_at": "2027-01-01T12:50:24.874402+00:00",
       "released": "2026-11"
     },
     {
@@ -120,15 +183,24 @@
       "model_id": "google/gemma-4-26b-a4b-it:free",
       "name": "Google: Gemma 4 26B A4B",
       "context_length": 262144,
-      "answered_rate": 0.2353,
+      "answered_rate": 0.25,
       "success_rate": 1.0,
-      "rate_limited_rate": 0.7647,
+      "rate_limited_rate": 0.75,
       "correct_rate": 1.0,
       "ttft_sec": 0.665,
       "latency_sec": 5.394,
-      "latency_p95_sec": 5.394,
+      "latency_p95_sec": null,
       "tokens_per_sec": 43.75,
-      "attempts": 17,
+      "answers": 4,
+      "attempts": 16,
+      "timing_samples": 1,
+      "checked_runs": 1,
+      "capabilities": [
+        "tools",
+        "images",
+        "open"
+      ],
+      "last_tested_at": "2027-01-01T12:53:10.089765+00:00",
       "released": "2026-04"
     },
     {
@@ -136,15 +208,24 @@
       "model_id": "google/gemma-4-31b-it:free",
       "name": "Google: Gemma 4 31B",
       "context_length": 262144,
-      "answered_rate": 0.2353,
+      "answered_rate": 0.25,
       "success_rate": 1.0,
-      "rate_limited_rate": 0.7647,
+      "rate_limited_rate": 0.75,
       "correct_rate": 1.0,
       "ttft_sec": 0.91,
       "latency_sec": 7.107,
-      "latency_p95_sec": 7.107,
+      "latency_p95_sec": null,
       "tokens_per_sec": 33.21,
-      "attempts": 17,
+      "answers": 4,
+      "attempts": 16,
+      "timing_samples": 1,
+      "checked_runs": 1,
+      "capabilities": [
+        "tools",
+        "images",
+        "open"
+      ],
+      "last_tested_at": "2027-01-01T12:54:35.480792+00:00",
       "released": "2026-04"
     },
     {
@@ -160,7 +241,16 @@
       "latency_sec": null,
       "latency_p95_sec": null,
       "tokens_per_sec": null,
+      "answers": 1,
       "attempts": 9,
+      "timing_samples": 0,
+      "checked_runs": 0,
+      "capabilities": [
+        "tools",
+        "json",
+        "open"
+      ],
+      "last_tested_at": "2027-01-01T12:52:06.547502+00:00",
       "released": "2026-08"
     },
     {
@@ -174,9 +264,18 @@
       "correct_rate": 1.0,
       "ttft_sec": 0.318,
       "latency_sec": 1.835,
-      "latency_p95_sec": 1.835,
+      "latency_p95_sec": null,
       "tokens_per_sec": 283.92,
+      "answers": 2,
       "attempts": 4,
+      "timing_samples": 1,
+      "checked_runs": 1,
+      "capabilities": [
+        "tools",
+        "json",
+        "open"
+      ],
+      "last_tested_at": "2027-01-01T12:49:52.157426+00:00",
       "released": "2026-12"
     }
   ]

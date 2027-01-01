@@ -7,14 +7,14 @@ Thanks for taking an interest in Free Model Pulse.
 1. Keep commits under your own GitHub identity only.
 2. Do not add Co authored by trailers for bots or AI agents.
 3. Prefer small, focused pull requests.
-4. Run tests before opening a PR: `pytest tests/ -v`
+4. Run `ruff check .` and `pytest tests/ -v` before opening a PR
 
 ## Local setup
 
 ```bash
 git clone https://github.com/mohabdelkarim/free-model-pulse.git
 cd free-model-pulse
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 cp .env.example .env
 ```
 
@@ -33,6 +33,13 @@ python analyze.py --min-runs 1 --update-readme --write-pages
 3. Aggregation and published tables live in `analyze.py`.
 4. The site is rendered by `pages.py`.
 5. Shared helpers live in `common.py`.
+6. `prompts.json`: raise the first version number when a prompt text changes, the second when only its check changes.
+7. Dependencies: edit the `.in` files, then lock them again:
+
+```bash
+uv pip compile --universal --python-version 3.11 --generate-hashes requirements.in -o requirements.txt
+uv pip compile --universal --python-version 3.11 --generate-hashes requirements-dev.in -c requirements.txt -o requirements-dev.txt
+```
 
 ## Pull requests
 
