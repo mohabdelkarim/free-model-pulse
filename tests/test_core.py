@@ -367,7 +367,7 @@ class TestAggregateCalculations(unittest.TestCase):
         ]
         result = self.aggregate(rows, min_runs=1)
         # Each row pairs its own tokens and latency: 100/1 and 40/4 => median 55.
-        self.assertEqual(result[0]["tokens_per_sec_avg"], 55.0)
+        self.assertEqual(result[0]["tokens_per_sec_median"], 55.0)
 
 
 # ---------------------------------------------------------------------------
@@ -650,7 +650,8 @@ class TestCircuitBreaker(unittest.TestCase):
 
     def _make_models(self, n):
         return [
-            {"model_id": f"test/model-{i}", "display_name": f"Model {i}", "canonical_family": "test"}
+            {"model_id": f"test/model-{i}", "display_name": f"Model {i}", "canonical_family": "test",
+             "pricing": {"prompt": "0", "completion": "0"}}
             for i in range(n)
         ]
 
@@ -773,7 +774,7 @@ class TestLiveLeaderboard(unittest.TestCase):
                 "latency_sec_median": "0.1",
                 "latency_sec_min": "0.1",
                 "latency_sec_max": "0.2",
-                "tokens_per_sec_avg": "100",
+                "tokens_per_sec_median": "100",
                 "successful_runs": "10",
                 "total_runs": "10",
             },
@@ -784,7 +785,7 @@ class TestLiveLeaderboard(unittest.TestCase):
                 "latency_sec_median": "1.0",
                 "latency_sec_min": "0.8",
                 "latency_sec_max": "1.2",
-                "tokens_per_sec_avg": "50",
+                "tokens_per_sec_median": "50",
                 "successful_runs": "5",
                 "total_runs": "5",
             },
@@ -809,35 +810,35 @@ class TestLiveLeaderboard(unittest.TestCase):
             )
 
             with patch.object(analyze_mod, "MODEL_INDEX_FILE", index_path), \
+                 patch.object(analyze_mod, "BENCHMARK_RUNS_FILE", tmp_path / "none.csv"), \
                  patch("analyze._load_catalog", return_value={"live/now:free": {"created": 1700000000}}):
-                entries = _leaderboard_entries(limit=10)
+                entries = _leaderboard_entries()
 
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["name"], "Live Now")
 
     def test_pages_html_escapes_model_names(self):
-        import analyze as analyze_mod
-        from analyze import write_pages_leaderboard
+        from datetime import datetime, timezone
 
-        evil = [{
-            "rank": 1, "model_id": 'a/b"><script>', "name": "<script>alert(1)</script>", "context_length": 1000,
-            "answered_rate": 1.0, "success_rate": 1.0, "rate_limited_rate": 0.0, "correct_rate": None,
-            "ttft_sec": None, "latency_sec": 1.0, "latency_p95_sec": 1.0, "tokens_per_sec": 10.0,
-            "attempts": 5, "released": None, "recent": [("2026-01-01", "ok")],
-        }]
+        from analyze import render_json
+        from pages import render_site
 
-        with tempfile.TemporaryDirectory() as tmp:
-            docs = Path(tmp)
-            with patch.object(analyze_mod, "_leaderboard_entries", return_value=evil):
-                result = write_pages_leaderboard(docs_dir=docs)
-            html = (docs / "index.html").read_text(encoding="utf-8")
-            data = json.loads((docs / "latest.json").read_text(encoding="utf-8"))
-
-        self.assertTrue(result["success"])
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        snapshot = {
+            "generated_at": now, "measured_at": now, "catalog_checked_at": now, "window_days": 30, "min_sample": 5,
+            "entries": [{
+                "rank": 1, "model_id": 'a/b"><script>', "name": "<script>alert(1)</script>", "context_length": 1000,
+                "answered_rate": 1.0, "success_rate": 1.0, "rate_limited_rate": 0.0, "correct_rate": None,
+                "ttft_sec": None, "latency_sec": 1.0, "latency_p95_sec": None, "tokens_per_sec": 10.0,
+                "answers": 5, "attempts": 5, "timing_samples": 1, "checked_runs": 0, "capabilities": [],
+                "recent": [("2026-01-01", "ok")],
+            }],
+        }
+        html = render_site(snapshot)
         self.assertNotIn("<script>alert(1)</script>", html)
         self.assertNotIn('"><script>', html.split("</head>")[1])
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html)
-        self.assertNotIn("recent", data["models"][0])
+        self.assertNotIn("recent", json.loads(render_json(snapshot))["models"][0])
 
 
 class TestMetrics(unittest.TestCase):
@@ -868,7 +869,7 @@ class TestMetrics(unittest.TestCase):
         rows = [self._row("success", version="1.0.0", latency="9.0"), self._row("success", latency="2.0")]
         m = aggregate_model_metrics(rows)[0]
         self.assertEqual(m["latency_sec_median"], 2.0)
-        self.assertEqual(m["tokens_per_sec_avg"], 50.0)
+        self.assertEqual(m["tokens_per_sec_median"], 50.0)
         self.assertEqual(m["successful_runs"], 2)
 
     def test_small_samples_rank_last(self):

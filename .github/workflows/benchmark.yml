@@ -2,7 +2,8 @@ name: Benchmark and Analysis
 
 on:
   schedule:
-    - cron: '0 0 * * 1-5'
+    # Off the full hour, when GitHub delays scheduled runs the most.
+    - cron: '17 0 * * 1-5'
   workflow_dispatch:
     inputs:
       benchmark_reason:
@@ -39,12 +40,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
-    env:
-      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      OPENROUTER_SITE_URL: ${{ vars.OPENROUTER_SITE_URL }}
-      OPENROUTER_SITE_EMAIL: ${{ vars.OPENROUTER_SITE_EMAIL }}
-      SLACK_WEBHOOK_ALERTS: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
-
     steps:
       - name: Checkout
         id: checkout
@@ -56,7 +51,10 @@ jobs:
         if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ secrets.PUSH_TOKEN }}
-        run: bash .github/owner-git.sh
+        run: |
+          source .github/owner-git.sh
+          # Prove the token can write before any free request quota is spent.
+          git push --dry-run origin HEAD:refs/heads/write-access-check
 
       - name: Set up Python
         id: setup_python
@@ -66,7 +64,7 @@ jobs:
 
       - name: Install dependencies
         id: install
-        run: pip install -r requirements.txt
+        run: pip install --require-hashes -r requirements-dev.txt
 
       - name: Lint
         id: lint
@@ -88,6 +86,9 @@ jobs:
       - name: Run benchmark
         id: benchmark
         env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENROUTER_SITE_URL: ${{ vars.OPENROUTER_SITE_URL }}
+          OPENROUTER_SITE_EMAIL: ${{ vars.OPENROUTER_SITE_EMAIL }}
           REASON: ${{ inputs.benchmark_reason || 'scheduled' }}
           PROMPT_ID: ${{ inputs.prompt_id }}
         run: |
@@ -119,11 +120,12 @@ jobs:
             git push origin "HEAD:$GITHUB_REF_NAME"
           fi
 
-      - name: Upload dry run results
-        if: ${{ inputs.dry_run }}
+      # A failed publish must not lose results that already used request quota.
+      - name: Keep results of a dry or failed run
+        if: ${{ !cancelled() && steps.benchmark.outcome != 'skipped' && (inputs.dry_run || failure()) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: dry-run
+          name: ${{ inputs.dry_run && 'dry-run' || 'unpublished-results' }}
           path: |
             data/
             docs/
@@ -174,15 +176,10 @@ jobs:
             --webhook-env SLACK_WEBHOOK_AI_PIPELINES
 
       - name: Notify Slack on failure
-        if: failure() && env.SLACK_WEBHOOK_ALERTS != ''
-        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
-        with:
-          webhook: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
-          webhook-type: incoming-webhook
-          payload: |
-            text: "CI failed: ${{ github.repository }} / ${{ github.workflow }}"
-            blocks:
-              - type: section
-                text:
-                  type: mrkdwn
-                  text: "*${{ github.repository }}* — `${{ github.workflow }}` failed\n<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View run>"
+        if: failure()
+        env:
+          SLACK_WEBHOOK_ALERTS: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 slack_notify.py --webhook-env SLACK_WEBHOOK_ALERTS \
+            --text "$GITHUB_REPOSITORY: $GITHUB_WORKFLOW failed. $RUN_URL"

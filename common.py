@@ -12,29 +12,46 @@ Provides:
 """
 
 import csv
+import hashlib
 import json
 import logging
 import os
-import shutil
 import sys
 import tempfile
+import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
 
-def load_env(path: Path | None = None) -> None:
-    """Load KEY=VALUE lines from .env. Variables already set in the environment win."""
+def read_env_file(path: Path | None = None) -> dict[str, str]:
     path = path or Path(__file__).with_name(".env")
     if not path.exists():
-        return
+        return {}
+    values = {}
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+        values[key.strip()] = value.strip().strip("\"'")
+    return values
+
+
+def load_env(path: Path | None = None) -> None:
+    """Load settings from .env. Variables already set in the environment win.
+
+    The API key stays out of the environment: only get_api_key() reads it.
+    """
+    for key, value in read_env_file(path).items():
+        if key != "OPENROUTER_API_KEY":
+            os.environ.setdefault(key, value)
+
+
+def get_api_key(path: Path | None = None) -> str:
+    return os.getenv("OPENROUTER_API_KEY") or read_env_file(path).get("OPENROUTER_API_KEY", "")
 
 
 load_env()
@@ -43,10 +60,6 @@ DATA_DIR = Path(os.getenv("DATA_DIR", "data"))
 CATALOG_DIR = DATA_DIR / "catalog"
 RAW_DIR = DATA_DIR / "raw"
 DERIVED_DIR = DATA_DIR / "derived"
-
-CATALOG_DIR.mkdir(parents=True, exist_ok=True)
-RAW_DIR.mkdir(parents=True, exist_ok=True)
-DERIVED_DIR.mkdir(parents=True, exist_ok=True)
 
 CURRENT_MODELS_FILE = CATALOG_DIR / "current_free_models.json"
 HISTORY_FILE = CATALOG_DIR / "free_models_history.jsonl"
@@ -79,6 +92,8 @@ BENCHMARK_CSV_COLUMNS = [
     "ttft_sec",
     "answer_ok",
     "rate_limit_source",
+    "http_requests",
+    "wall_time_sec",
 ]
 
 INDEX_COLUMNS = [
@@ -96,8 +111,10 @@ INDEX_COLUMNS = [
     "rate_limited_rate",
     "answered_rate",
     "correct_rate",
+    "checked_runs",
+    "timing_samples",
     "ttft_sec_median",
-    "availability",
+    "run_coverage",
     "latency_sec_avg",
     "latency_sec_median",
     "latency_sec_p95",
@@ -106,12 +123,15 @@ INDEX_COLUMNS = [
     "prompt_tokens_avg",
     "completion_tokens_avg",
     "total_tokens_avg",
-    "tokens_per_sec_avg",
+    "tokens_per_sec_median",
     "cost_avg",
     "cost_total",
     "first_seen",
     "last_seen",
 ]
+
+RETRY_DELAY_BASE = 2
+MAX_RETRY_DELAY = 60
 
 # Infra / account failures — recorded, but excluded from model success_rate.
 INFRA_STATUSES = frozenset({"quota", "auth"})
@@ -174,67 +194,49 @@ def safe_int(value: Any, default: int = 0) -> int:
         return default
 
 
-def atomic_json_write(path: Path, data: dict) -> None:
+@contextmanager
+def atomic_open(path: Path, newline: str | None = "\n"):
+    """Write to a temporary file and swap it in, so readers never see half a file."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-
-    fd, temp_path = tempfile.mkstemp(
-        dir=path.parent,
-        prefix=f".{path.name}.",
-        suffix=".tmp"
-    )
-
+    fd, temp_path = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        with os.fdopen(fd, "w", encoding="utf-8", newline=newline) as f:
+            yield f
             f.flush()
             os.fsync(f.fileno())
-
-        shutil.move(temp_path, path)
-    except Exception:
-        try:
-            os.unlink(temp_path)
-        except OSError:
-            pass
+        os.replace(temp_path, path)
+    except BaseException:
+        Path(temp_path).unlink(missing_ok=True)
         raise
+
+
+def atomic_text_write(path: Path, text: str) -> None:
+    with atomic_open(path) as f:
+        f.write(text)
+
+
+def atomic_json_write(path: Path, data: dict) -> None:
+    with atomic_open(path) as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
 
 
 def atomic_csv_write(path: Path, rows: list[dict], columns: list[str]) -> None:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    fd, temp_path = tempfile.mkstemp(
-        dir=path.parent,
-        prefix=f".{path.name}.",
-        suffix=".tmp"
-    )
-
-    try:
-        with os.fdopen(fd, "w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=columns)
-            writer.writeheader()
-            writer.writerows(rows)
-            f.flush()
-            os.fsync(f.fileno())
-
-        shutil.move(temp_path, path)
-    except Exception:
-        try:
-            os.unlink(temp_path)
-        except OSError:
-            pass
-        raise
+    with atomic_open(path, newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
 
 
 def load_json(path: Path) -> Optional[dict]:
+    """None when the file does not exist. A file that is there but broken is an error."""
     path = Path(path)
     if not path.exists():
         return None
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except (json.JSONDecodeError, IOError):
-        return None
+        return json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise ValueError(f"Cannot read {path}: {exc}") from exc
 
 
 def save_json(path: Path, data: dict) -> None:
@@ -250,21 +252,6 @@ def append_jsonl(path: Path, record: dict) -> None:
         f.write(line)
         f.flush()
         os.fsync(f.fileno())
-
-
-def read_jsonl(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    records = []
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                try:
-                    records.append(json.loads(line))
-                except json.JSONDecodeError:
-                    continue
-    return records
 
 
 def ensure_csv_header(path: Path, columns: list[str]) -> bool:
@@ -345,6 +332,27 @@ def sanitize_error_message(message: str, max_len: int = 200) -> str:
     text = re.sub(r"\b[a-f0-9]{32,}\b", "[redacted-hex]", text, flags=re.IGNORECASE)
     text = re.sub(r"\buser_[A-Za-z0-9]{10,}\b", "[redacted-user]", text)
     return text[:max_len]
+
+
+def get_api_headers() -> dict:
+    headers = {}
+    api_key = get_api_key()
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    site_url = os.getenv("OPENROUTER_SITE_URL")
+    if site_url:
+        headers["HTTP-Referer"] = site_url
+    if site_url or os.getenv("OPENROUTER_SITE_EMAIL"):
+        headers["X-Title"] = "Free Model Pulse"
+    return headers
+
+
+def compute_backoff_delay(attempt: int, retry_after: Optional[int] = None) -> float:
+    if retry_after and retry_after > 0:
+        return min(retry_after, MAX_RETRY_DELAY)
+    delay = RETRY_DELAY_BASE * (2 ** attempt)
+    jitter = delay * 0.1 * (int(hashlib.md5(str(time.time()).encode()).hexdigest()[:2], 16) % 10)
+    return min(delay + jitter, MAX_RETRY_DELAY)
 
 
 def html_escape(value: Any) -> str:

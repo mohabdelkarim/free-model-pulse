@@ -6,7 +6,6 @@ Benchmarks free models using stable prompts from prompts.json.
 Records results to append-only CSV raw datasets.
 """
 
-import hashlib
 import json
 import os
 import re
@@ -20,25 +19,27 @@ from common import (
     BENCHMARK_CSV_COLUMNS,
     BENCHMARK_RUNS_FILE,
     CURRENT_MODELS_FILE,
-    HISTORY_FILE,
+    INFRA_STATUSES,
     append_csv_row,
+    compute_backoff_delay,
+    get_api_headers,
+    get_api_key,
     get_logger,
     get_run_id,
     load_json,
     load_prompts,
     now_iso,
-    read_jsonl,
+    read_csv,
     safe_float,
     safe_int,
     sanitize_error_message,
     setup_logging,
 )
+from watch_models import is_zero_price
 
 OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
 REQUEST_TIMEOUT = int(os.getenv("BENCHMARK_TIMEOUT_SEC", "120"))
 MAX_RETRIES = int(os.getenv("BENCHMARK_MAX_RETRIES", "3"))
-RETRY_DELAY_BASE = 2
-MAX_RETRY_DELAY = 60
 # Reasoning models spend tokens before they answer, so leave room.
 MAX_OUTPUT_TOKENS = 2048
 RETRY_BUDGET_SEC = 300
@@ -58,23 +59,9 @@ CIRCUIT_BREAKER_PAUSE = float(os.getenv("BENCHMARK_CIRCUIT_BREAKER_PAUSE", "120"
 CIRCUIT_BREAKER_MAX_PAUSE = 600
 
 # HTTP status codes that are never worth retrying
-NON_RETRYABLE_STATUSES = {400, 401, 403, 404, 422}
+NON_RETRYABLE_STATUSES = {400, 401, 402, 403, 404, 422}
 
 LOG = get_logger("benchmark")
-
-
-def get_api_headers() -> dict:
-    headers = {
-        "Authorization": f"Bearer {os.getenv('OPENROUTER_API_KEY')}",
-        "Content-Type": "application/json",
-    }
-    site_url = os.getenv("OPENROUTER_SITE_URL")
-    site_email = os.getenv("OPENROUTER_SITE_EMAIL")
-    if site_url:
-        headers["HTTP-Referer"] = site_url
-    if site_url or site_email:
-        headers["X-Title"] = "Free Model Pulse"
-    return headers
 
 
 def is_retryable_status(status_code: int) -> bool:
@@ -83,20 +70,14 @@ def is_retryable_status(status_code: int) -> bool:
     return status_code == 429 or (500 <= status_code < 600)
 
 
-def compute_backoff_delay(attempt: int, retry_after: Optional[int] = None) -> float:
-    if retry_after and retry_after > 0:
-        return min(retry_after, MAX_RETRY_DELAY)
-    delay = RETRY_DELAY_BASE * (2 ** attempt)
-    jitter = delay * 0.1 * (int(hashlib.md5(str(time.time()).encode()).hexdigest()[:2], 16) % 10)
-    return min(delay + jitter, MAX_RETRY_DELAY)
-
-
 def load_current_catalog() -> Optional[dict]:
     return load_json(CURRENT_MODELS_FILE)
 
 
 def classify_http_failure(status_code: int, body: str) -> str:
     """Map HTTP failures to status labels. quota/auth are infra, not model quality."""
+    if status_code == 402:
+        return "quota"  # OpenRouter's "out of credits", never the model's fault
     body_l = (body or "").lower()
     if status_code in (401, 403):
         if any(token in body_l for token in (
@@ -144,7 +125,8 @@ class AttemptTimeout(Exception):
 def read_stream(response, started: float, timeout: int) -> dict:
     """Collect a streamed chat completion and time the first token."""
     content: list[str] = []
-    out: dict = {"usage": {}, "finish_reason": "", "response_id": "", "ttft": None, "error": None}
+    out: dict = {"usage": {}, "finish_reason": "", "response_id": "", "ttft": None, "error": None,
+                 "complete": False}
     for raw in response.iter_lines(chunk_size=None):
         # requests' timeout only limits silence; this limits the whole answer.
         if time.time() - started > timeout:
@@ -154,6 +136,7 @@ def read_stream(response, started: float, timeout: int) -> dict:
             continue  # SSE comments such as ": OPENROUTER PROCESSING"
         data = line[5:].strip()
         if data == "[DONE]":
+            out["complete"] = True
             break
         try:
             chunk = json.loads(data)
@@ -171,15 +154,33 @@ def read_stream(response, started: float, timeout: int) -> dict:
             if delta.get("content"):
                 content.append(delta["content"])
             out["finish_reason"] = choice.get("finish_reason") or out["finish_reason"]
+    out["complete"] = out["complete"] or bool(out["finish_reason"])
     out["content"] = "".join(content)
     return out
 
 
-def check_answer(content: str, expect: Optional[list]) -> str:
-    """'1' or '0' when the prompt defines what a correct answer contains, else ''."""
+def is_count_and_sum(content: str, count_to: int) -> bool:
+    """True for exactly "1, 2, ... N" followed by "SUM=<total>". Bold and 1,830 are fine."""
+    match = re.fullmatch(r"([\d\s,]+?)[\s,]*SUM\s*=\s*(\d[\d,]*)", re.sub(r"[*`]", "", content).strip())
+    if not match:
+        return False
+    numbers = [n.strip() for n in match[1].split(",")]
+    expected = range(1, count_to + 1)
+    return numbers == [str(n) for n in expected] and match[2].replace(",", "") == str(sum(expected))
+
+
+def check_answer(content: str, expect: list | dict | None) -> str:
+    """'1' or '0' when the prompt defines a correct answer, else ''.
+
+    expect is a list of patterns that must all appear, or {"count_to": N} for the counting prompt.
+    """
     if not expect:
         return ""
-    return "1" if all(re.search(pattern, content) for pattern in expect) else "0"
+    if isinstance(expect, dict):
+        ok = is_count_and_sum(content, expect["count_to"])
+    else:
+        ok = all(re.search(pattern, content) for pattern in expect)
+    return "1" if ok else "0"
 
 
 def benchmark_single_model(
@@ -187,7 +188,21 @@ def benchmark_single_model(
     prompt_text: str,
     prompt_version: str,
     timeout: int = REQUEST_TIMEOUT,
-    expect: Optional[list] = None,
+    expect: list | dict | None = None,
+) -> dict:
+    """Ask one model, with retries. Also records how many requests and how long that took in total."""
+    started = time.time()
+    requests_sent: list[int] = []
+    result = _ask_with_retries(model_id, prompt_text, timeout, expect, requests_sent)
+    return {**result, "http_requests": len(requests_sent), "wall_time_sec": round(time.time() - started, 3)}
+
+
+def _ask_with_retries(
+    model_id: str,
+    prompt_text: str,
+    timeout: int,
+    expect: list | dict | None,
+    requests_sent: list[int],
 ) -> dict:
     headers = get_api_headers()
 
@@ -226,6 +241,7 @@ def benchmark_single_model(
                            last_attempt_latency or wall_elapsed)
 
         attempt_start = time.time()
+        requests_sent.append(attempt)
         try:
             response = requests.post(
                 OPENROUTER_API_URL,
@@ -261,12 +277,22 @@ def benchmark_single_model(
                     if backoff(attempt, "Rate limited mid-stream"):
                         continue
                     return rate_limit_result(parse_rate_limit(json.dumps({"error": error})), elapsed)
-                return failure("error", f"Stream error: {error.get('message', 'unknown')}", elapsed)
+                message = str(error.get("message", "unknown"))
+                return failure(classify_http_failure(safe_int(error.get("code")), message),
+                               f"Stream error: {message}", elapsed)
+
+            if not data["complete"]:
+                return failure("error", "Stream interrupted before the answer was complete", elapsed)
 
             if not data["content"].strip():
                 return failure("error", f"Empty response (finish_reason={data['finish_reason'] or 'unknown'})", elapsed)
 
             usage = data["usage"]
+
+            def known(field: str, convert):
+                """Blank when OpenRouter did not report it. Unknown is not zero."""
+                return "" if usage.get(field) is None else convert(usage[field])
+
             prompt_details = usage.get("prompt_tokens_details") or {}
             completion_details = usage.get("completion_tokens_details") or {}
             return {
@@ -274,13 +300,13 @@ def benchmark_single_model(
                 "latency_sec": round(elapsed, 3),
                 "ttft_sec": round(data["ttft"], 3) if data["ttft"] is not None else "",
                 "answer_ok": check_answer(data["content"], expect),
-                "prompt_tokens": safe_int(usage.get("prompt_tokens")),
-                "completion_tokens": safe_int(usage.get("completion_tokens")),
-                "total_tokens": safe_int(usage.get("total_tokens")),
+                "prompt_tokens": known("prompt_tokens", safe_int),
+                "completion_tokens": known("completion_tokens", safe_int),
+                "total_tokens": known("total_tokens", safe_int),
                 "cached_tokens": prompt_details.get("cached_tokens"),
                 "cache_write_tokens": prompt_details.get("cache_write_tokens"),
                 "reasoning_tokens": completion_details.get("reasoning_tokens"),
-                "cost": safe_float(usage.get("cost")),
+                "cost": known("cost", safe_float),
                 "finish_reason": data["finish_reason"] or "unknown",
                 "response_id": data["response_id"],
             }
@@ -295,13 +321,13 @@ def benchmark_single_model(
         except requests.exceptions.ConnectionError as e:
             elapsed = time.time() - attempt_start
             last_attempt_latency = elapsed
-            if backoff(attempt, f"Connection error: {str(e)[:100]}"):
+            if backoff(attempt, f"Connection error: {sanitize_error_message(str(e), 100)}"):
                 continue
             return failure("error", f"Connection error: {e}", elapsed)
 
         except requests.exceptions.RequestException as e:
             elapsed = time.time() - attempt_start
-            LOG.error("[%s] Request failed: %s", model_id, str(e)[:200])
+            LOG.error("[%s] Request failed: %s", model_id, sanitize_error_message(str(e)))
             return failure("error", str(e), elapsed)
 
     return failure("error", "Max retries exceeded", last_attempt_latency)
@@ -335,6 +361,7 @@ def run_benchmark(
     prompt_text = prompt["text"]
     prompt_version = prompts_data.get("version", "1.0.0")
 
+    full_run = not models
     if not models:
         catalog = load_current_catalog()
         if not catalog:
@@ -350,6 +377,15 @@ def run_benchmark(
     if catalog:
         catalog_id = catalog.get("catalog_id")
 
+    free_models = [m for m in models if is_zero_price(m.get("pricing"))]
+    for model in models:
+        if model not in free_models:
+            LOG.error("Refusing to test %s: no proven zero price", model.get("model_id"))
+    models = free_models
+    if not models:
+        return {"success": False, "error": "No models with a proven zero price to test"}
+
+    error = None
     total_tests = len(models)
     completed = 0
     successful = 0
@@ -438,23 +474,30 @@ def run_benchmark(
             "ttft_sec": result.get("ttft_sec", ""),
             "answer_ok": result.get("answer_ok", ""),
             "rate_limit_source": result.get("rate_limit_source", ""),
+            "http_requests": result.get("http_requests", ""),
+            "wall_time_sec": result.get("wall_time_sec", ""),
         }
 
         append_csv_row(BENCHMARK_RUNS_FILE, row, columns=BENCHMARK_CSV_COLUMNS)
 
         if status == "success":
             successful += 1
-            LOG.info("[%s] SUCCESS - Latency: %.3fs, Tokens: %s, Cost: $%.6f",
+            LOG.info("[%s] SUCCESS - Latency: %.3fs, Tokens: %s, Cost: $%s",
                      model_id,
                      result.get("latency_sec", 0),
                      result.get("total_tokens", "N/A"),
-                     result.get("cost", 0))
-        elif status in ("quota", "auth"):
+                     result.get("cost", "unknown"))
+        elif status in INFRA_STATUSES:
             infra_failed += 1
             LOG.error("[%s] INFRA (%s) - %s", model_id, status, result.get("error_message", "Unknown error"))
         else:
             failed += 1
             LOG.error("[%s] FAILED - %s", model_id, result.get("error_message", "Unknown error"))
+
+        if safe_float(result.get("cost")) > 0:
+            error = f"Unexpected cost of ${result['cost']} from {model_id}. Stopped the run."
+            LOG.error(error)
+            break
 
         # Inter-model delay (skip after last model)
         if i < total_tests - 1:
@@ -479,8 +522,13 @@ def run_benchmark(
     )
     LOG.info("=" * 60)
 
+    if not error and full_run and not successful:
+        error = "No model answered. That points to this account or network, not to the models."
+        LOG.error(error)
+
     return {
-        "success": True,
+        "success": error is None,
+        "error": error,
         "run_id": run_id,
         "benchmark_reason": benchmark_reason,
         "prompt_id": prompt_id,
@@ -495,41 +543,10 @@ def run_benchmark(
     }
 
 
-def previous_catalog_model_ids() -> set[str]:
-    """Best-effort previous snapshot IDs from history (for --new-only)."""
-    records = read_jsonl(HISTORY_FILE)
-    current = load_current_catalog()
-    current_id = current.get("catalog_id") if current else None
-
-    for entry in reversed(records):
-        if not isinstance(entry, dict):
-            continue
-        if entry.get("catalog_id") == current_id:
-            continue
-        model_ids = entry.get("model_ids")
-        if isinstance(model_ids, list) and model_ids:
-            return {str(mid) for mid in model_ids if mid}
-        # Prefer explicit model_ids snapshots over reconstructing from changes.
-    return set()
-
-
-def benchmark_new_models(new_model_ids: list[str], benchmark_reason: str = "new_model_detected") -> dict:
-    LOG.info("Benchmarking %d new models", len(new_model_ids))
-
-    catalog = load_current_catalog()
-    if not catalog:
-        LOG.error("No catalog available")
-        return {"success": False, "error": "No catalog available"}
-
-    all_models = catalog.get("models", [])
-    wanted = set(new_model_ids)
-    models_to_test = [m for m in all_models if m.get("model_id") in wanted]
-
-    if not models_to_test:
-        LOG.error("None of the new model IDs found in catalog")
-        return {"success": False, "error": "None of the new model IDs found in catalog"}
-
-    return run_benchmark(models=models_to_test, benchmark_reason=benchmark_reason)
+def never_benchmarked(models: list[dict]) -> list[dict]:
+    """Models without a single recorded result (for --new-only)."""
+    known = {row.get("model_id") for row in read_csv(BENCHMARK_RUNS_FILE)}
+    return [m for m in models if m.get("model_id") not in known]
 
 
 def main():
@@ -547,41 +564,45 @@ def main():
 
     setup_logging()
 
-    models = None
-    if args.models:
-        models = [{"model_id": m, "display_name": m, "canonical_family": "manual"} for m in args.models]
+    def stop(message: str) -> None:
+        print(json.dumps({"success": False, "error": message}, indent=2))
+        sys.exit(1)
 
-    if args.new_only:
+    if not get_api_key():
+        stop("OPENROUTER_API_KEY is not set")
+
+    models = None
+    reason = args.reason
+    if args.models or args.new_only:
         catalog = load_current_catalog()
         if not catalog:
-            print(json.dumps({"success": False, "error": "No catalog available"}, indent=2))
-            return
-        current_ids = {m.get("model_id") for m in catalog.get("models", []) if m.get("model_id")}
-        prev_ids = previous_catalog_model_ids()
-        new_ids = sorted(current_ids - prev_ids) if prev_ids else sorted(current_ids)
-        if not new_ids:
+            stop("No catalog available. Run watch_models.py first.")
+        models = catalog.get("models", [])
+
+    if args.models:
+        unknown = sorted(set(args.models) - {m.get("model_id") for m in models})
+        if unknown:
+            stop(f"Not in the current free catalog: {', '.join(unknown)}")
+        models = [m for m in models if m.get("model_id") in args.models]
+
+    if args.new_only:
+        reason = "new_model_detected"
+        models = never_benchmarked(models)
+        if not models:
             print(json.dumps({
                 "success": True,
                 "skipped": True,
-                "reason": "No new models vs previous catalog snapshot",
+                "reason": "Every model in the catalog already has results",
                 "total_tests": 0,
             }, indent=2))
             return
-        wanted = set(new_ids)
-        models = [m for m in catalog.get("models", []) if m.get("model_id") in wanted]
-        result = run_benchmark(
-            models=models,
-            prompt_id=args.prompt,
-            benchmark_reason="new_model_detected",
-            run_id=args.run_id,
-        )
-    else:
-        result = run_benchmark(
-            models=models,
-            prompt_id=args.prompt,
-            benchmark_reason=args.reason,
-            run_id=args.run_id,
-        )
+
+    result = run_benchmark(
+        models=models,
+        prompt_id=args.prompt,
+        benchmark_reason=reason,
+        run_id=args.run_id,
+    )
 
     print(json.dumps(result, indent=2))
     # A broken key or a missing catalog must turn the CI run red.

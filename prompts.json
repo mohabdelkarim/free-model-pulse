@@ -1,15 +1,12 @@
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
   "prompts": [
     {
       "id": "count_and_sum",
       "category": "speed",
       "description": "Long enough to measure generation speed, with a checkable answer",
       "text": "List the integers from 1 to 60 in order, separated by commas. Then, on a new line, write SUM= followed by their total. Output nothing else.",
-      "expect": [
-        "57\\s*,\\s*58\\s*,\\s*59\\s*,\\s*60",
-        "SUM\\s*=\\s*\\**\\s*1,?830"
-      ]
+      "expect": {"count_to": 60}
     },
     {
       "id": "reasoning_simple",
