@@ -97,7 +97,7 @@ python analyze.py --min-runs 1 --update-readme --write-pages
 
 ### 4. Deploy to GitHub Actions
 
-Add this secret to your repo (`PUSH_TOKEN`, a token with write access to contents, is optional and attributes the automated pushes to you. Slack webhooks `SLACK_WEBHOOK_AI_PIPELINES` and `SLACK_WEBHOOK_ALERTS` are optional):
+Add this secret to your repo (Slack webhooks `SLACK_WEBHOOK_AI_PIPELINES` and `SLACK_WEBHOOK_ALERTS` are optional):
 
 | Secret | Value |
 |--------|-------|
@@ -167,3 +167,9 @@ Set them in the shell or in a `.env` file.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Scheduled publishing
+
+Scheduled Git writes require the repository secret `PUSH_TOKEN`. The workflow checks the account, primary verified email, remote and branch before publishing through the GitHub CLI. A missing or mismatched credential stops publication. Checkout credentials are never reused for pushes.
+
+For a fork, review the repository and owner checks in the workflow and `.github/owner-git.sh` before enabling scheduled writes. Use a token limited to the intended repository with Contents read/write and Email addresses read. Grant issue or pull request permissions only if you use those features.

@@ -16,31 +16,11 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  # Never push as github-actions[bot]: without the owner's token, nothing runs.
-  gate:
-    runs-on: ubuntu-latest
-    permissions: {}
-    outputs:
-      ok: ${{ steps.check.outputs.ok }}
-    steps:
-      - id: check
-        env:
-          TOKEN: ${{ secrets.PUSH_TOKEN }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          if [ "$OWNER" = "mohabdelkarim" ] && [ -z "$TOKEN" ]; then
-            echo "::warning::Paused. Add the PUSH_TOKEN secret, so that pushes are not made by github-actions[bot]."
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          fi
-
   discover:
-    needs: gate
-    if: needs.gate.outputs.ok == 'true'
+    if: github.repository == 'mohabdelkarim/free-model-pulse' && github.ref == 'refs/heads/main'
     name: Discover Free Models
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -53,13 +33,17 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          token: ${{ secrets.PUSH_TOKEN || github.token }}
+          persist-credentials: false
           fetch-depth: 0
+      - name: Verify publishing identity
+        env:
+          GH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+        run: bash .github/owner-git.sh
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.11'
 
@@ -111,22 +95,19 @@ jobs:
           print(f'catalog_id={catalog_id}  total={total}  new={new_count}')
           EOF
 
-      - name: Commit catalog (always)
+      - name: Commit catalog changes
+        env:
+          MODEL_COUNT: ${{ steps.read.outputs.total_models }}
+          GH_TOKEN: ${{ secrets.PUSH_TOKEN }}
         run: |
-          if [ "$GITHUB_REPOSITORY_OWNER" = "mohabdelkarim" ]; then
-            git config user.name "MOHAbdelkarim"
-            git config user.email "mohaabdelkarim2@gmail.com"
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          fi
+          source .github/owner-git.sh
           git add data/catalog/
           if git diff --cached --quiet; then
             echo "Nothing to commit. Catalog unchanged."
           else
-            git commit -m "chore(catalog): snapshot $(date -u +%Y%m%dT%H%M%SZ) ${{ steps.read.outputs.total_models }} free models"
+            git commit -m "chore(catalog): snapshot $(date -u +%Y%m%dT%H%M%SZ) $MODEL_COUNT free models"
             git pull --rebase origin "$GITHUB_REF_NAME"
-            git push
+            git push origin HEAD:main
           fi
 
       - name: Job summary
@@ -142,7 +123,7 @@ jobs:
 
       - name: Notify Slack on failure
         if: failure() && env.SLACK_WEBHOOK_ALERTS != ''
-        uses: slackapi/slack-github-action@v4.1.0
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_ALERTS }}
           webhook-type: incoming-webhook
