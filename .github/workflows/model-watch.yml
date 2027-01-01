@@ -105,7 +105,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "Nothing to commit. Catalog unchanged."
           else
-            git commit -m "chore(catalog): snapshot $(date -u +%Y%m%dT%H%M%SZ) $MODEL_COUNT free models"
+            git commit -m "Update the free model list ($MODEL_COUNT models)"
             git pull --rebase origin "$GITHUB_REF_NAME"
             git push origin HEAD:main
           fi

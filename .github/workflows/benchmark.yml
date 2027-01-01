@@ -114,7 +114,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "Nothing to commit."
           else
-            git commit -m "ci(data): benchmark run $(date -u +%Y%m%dT%H%M%SZ)"
+            git commit -m "Update the benchmark results for $(date -u +%Y-%m-%d)"
             git pull --rebase origin "$GITHUB_REF_NAME"
             git push origin "HEAD:$GITHUB_REF_NAME"
           fi
