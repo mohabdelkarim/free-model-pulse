@@ -204,7 +204,8 @@ document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{
 });
 const hours=(Date.now()-Date.parse($('measured').dateTime))/36e5;
 // The longest normal gap is Friday to Monday; past that a scheduled run is missing.
-$('age').textContent=(hours<48?` (${Math.max(0,Math.round(hours))} hours ago)`:` (${Math.round(hours/24)} days ago)`)
+const ago=(n,unit)=>new Intl.RelativeTimeFormat('en').format(-Math.round(n),unit);
+$('age').textContent=` (${hours<1?'less than an hour ago':hours<48?ago(hours,'hour'):ago(hours/24,'day')})`
   +(hours>84?'. A scheduled run is overdue, so treat these numbers as old':'');
 """
 

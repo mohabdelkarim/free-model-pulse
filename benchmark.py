@@ -41,7 +41,7 @@ OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
 REQUEST_TIMEOUT = int(os.getenv("BENCHMARK_TIMEOUT_SEC", "120"))
 MAX_RETRIES = int(os.getenv("BENCHMARK_MAX_RETRIES", "3"))
 # Reasoning models spend tokens before they answer, so leave room.
-MAX_OUTPUT_TOKENS = 2048
+MAX_OUTPUT_TOKENS = 4096
 RETRY_BUDGET_SEC = 300
 
 # Delay between models inside a batch
@@ -57,6 +57,8 @@ BATCH_PAUSE_SEC = float(os.getenv("BENCHMARK_BATCH_PAUSE_SEC", "60"))
 CIRCUIT_BREAKER_THRESHOLD = int(os.getenv("BENCHMARK_CIRCUIT_BREAKER_THRESHOLD", "3"))
 CIRCUIT_BREAKER_PAUSE = float(os.getenv("BENCHMARK_CIRCUIT_BREAKER_PAUSE", "120"))  # base / trip-1 pause
 CIRCUIT_BREAKER_MAX_PAUSE = 600
+# All pauses of one run together, so a day full of rate limits still finishes in time.
+CIRCUIT_BREAKER_TOTAL_PAUSE = 1800
 
 # HTTP status codes that are never worth retrying
 NON_RETRYABLE_STATUSES = {400, 401, 402, 403, 404, 422}
@@ -407,6 +409,7 @@ def run_benchmark(
     start_time = time.time()
     consecutive_429s = 0
     circuit_breaker_trips = 0
+    circuit_breaker_paused = 0.0
 
     for i, model in enumerate(models):
         model_id = model.get("model_id")
@@ -437,7 +440,9 @@ def run_benchmark(
                 pause = min(
                     CIRCUIT_BREAKER_PAUSE * (2 ** (circuit_breaker_trips - 1)),
                     CIRCUIT_BREAKER_MAX_PAUSE,
+                    CIRCUIT_BREAKER_TOTAL_PAUSE - circuit_breaker_paused,
                 )
+                circuit_breaker_paused += pause
                 LOG.warning(
                     "Circuit breaker #%d triggered — pausing %.0fs before continuing",
                     circuit_breaker_trips, pause,

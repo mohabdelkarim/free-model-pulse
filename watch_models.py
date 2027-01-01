@@ -13,6 +13,7 @@ import math
 import os
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import requests
@@ -38,8 +39,10 @@ MAX_RETRIES = 3
 RETRY_BUDGET_SEC = 120
 
 # A list this much smaller than the last one is more likely a bad response than real
-# churn. The largest real drop so far left 56% of the models. --force accepts it.
+# churn. The largest real drop so far left 56% of the models. --force accepts it, and so
+# does time: a list that stays small this long is real. Longer than a normal weekend.
 MIN_KEPT_SHARE = 0.5
+ACCEPT_DROP_AFTER = timedelta(days=4)
 
 # Only charged when a request asks for web search, which the benchmark never does.
 OPTIONAL_PRICES = {"web_search"}
@@ -344,6 +347,12 @@ def detect_changes(old_catalog: Optional[dict], new_models: list[dict]) -> dict:
     }
 
 
+def _checked_recently(catalog: dict) -> bool:
+    """A refused list does not update the check time, so this turns False when a drop lasts."""
+    checked = catalog.get("last_checked_at") or catalog.get("timestamp")
+    return bool(checked) and datetime.now(timezone.utc) - datetime.fromisoformat(checked) < ACCEPT_DROP_AFTER
+
+
 def discover_models(force: bool = False) -> dict:
     LOG.info("Starting model discovery")
 
@@ -360,8 +369,11 @@ def discover_models(force: bool = False) -> dict:
 
     old_catalog = load_current_catalog()
     old_total = len(old_catalog.get("models", [])) if old_catalog else 0
-    if len(models) < old_total * MIN_KEPT_SHARE and not force:
-        error = f"Free models fell from {old_total} to {len(models)}. Keeping the old list; use --force if this is real."
+    if len(models) < old_total * MIN_KEPT_SHARE and not force and _checked_recently(old_catalog):
+        error = (
+            f"Free models fell from {old_total} to {len(models)}. Keeping the old list. "
+            f"It is accepted after {ACCEPT_DROP_AFTER.days} days, or now with --force."
+        )
         LOG.error(error)
         return {"success": False, "error": error}
 
