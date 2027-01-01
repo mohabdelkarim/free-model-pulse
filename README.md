@@ -30,6 +30,19 @@ Availability and speed of the free models on OpenRouter, tested every weekday th
 
 ---
 
+## Quick tour
+
+Pick a model with several attempts. Compare **First token** with **Total time**, then check the rate-limit column before choosing it for a live application.
+
+<details>
+<summary>Preview Free Model Pulse</summary>
+
+![Free Model Pulse interface](.github/tour.jpg)
+
+</details>
+
+For an app where a fast first token matters, see how [Citefolio](https://github.com/mohabdelkarim/citefolio) streams its answers.
+
 ## Why
 
 OpenRouter offers many **free LLMs**, and its model pages show provider uptime. What your own requests get can be very different, because free capacity is often rate limited. This repo measures that from the outside and keeps the full history.
