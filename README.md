@@ -10,21 +10,21 @@ Availability and speed of the free text models on OpenRouter, measured with real
 ## Leaderboard
 
 <!-- LEADERBOARD_START -->
-> Last measured **01 Jan 2027, 19:59 UTC**. Last 30 days, current free catalog only. Models with fewer than 5 attempts show as `new`.
+> Last measured **01 Jan 2027, 20:19 UTC**. Last 30 days, current free catalog only. Models with fewer than 5 attempts show as `new`.
 
 | # | Model | Answered | Without 429s | Rate limited | Check passed | First token | Total time | Output tok/s | Timed replies |
 |---|-------|---------:|-------------:|-------------:|-------------:|------------:|-----------:|-------------:|--------------:|
-| 1 | [NVIDIA: Nemotron 3.5 Super VL](https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free) | 100% (17/17) | 100% | 0% | 100% | 0.53s | 4.68s | 122 | 3 |
-| 2 | [NVIDIA: Nemotron 3 Nano Omni](https://openrouter.ai/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free) | 100% (17/17) | 100% | 0% | 100% | 0.28s | 4.90s | 105 | 3 |
-| 3 | [Recursive: Flint 1.1](https://openrouter.ai/recursive/flint-v1.1:free) | 100% (17/17) | 100% | 0% | 100% | 0.96s | 12.12s | 30 | 3 |
-| 4 | [NVIDIA: Nemotron 3.5 Lightning](https://openrouter.ai/nvidia/nemotron-3.5-lightning:free) | 100% (17/17) | 100% | 0% | 0% | 0.34s | 20.46s | 65 | 2 |
-| 5 | [NVIDIA: Nemotron 3 Ultra](https://openrouter.ai/nvidia/nemotron-3-ultra-550b-a55b:free) | 88% (15/17) | 88% | 0% | 100% | 0.52s | 3.63s | 112 | 3 |
-| 6 | [Particle AI: Particle-1](https://openrouter.ai/particle-ai/particle-1:free) | 88% (7/8) | 100% | 12% | 100% | 0.45s | 3.97s | 65 | 2 |
-| 7 | [LiquidAI: LFM3-1.7B](https://openrouter.ai/liquid/lfm-3-1.7b:free) | 82% (14/17) | 88% | 6% | 100% | 0.44s | 7.65s | 208 | 1 |
-| 8 | [Prime Intellect: INTELLECT-4](https://openrouter.ai/prime-intellect/intellect-4:free) | 60% (3/5) | 100% | 40% | 100% | 0.36s | 1.90s | 275 | 2 |
-| 9 | [Google: Gemma 4 26B A4B](https://openrouter.ai/google/gemma-4-26b-a4b-it:free) | 24% (4/17) | 100% | 76% | n/a | 0.67s | 5.39s | 44 | 1 |
-| 10 | [Google: Gemma 4 31B](https://openrouter.ai/google/gemma-4-31b-it:free) | 24% (4/17) | 100% | 76% | n/a | 0.91s | 7.11s | 33 | 1 |
-| 11 | [Z.ai: GLM 5.3](https://openrouter.ai/z-ai/glm-5.3:free) | 20% (2/10) | 100% | 80% | 100% | 3.03s | 6.11s | 42 | 1 |
+| 1 | [NVIDIA: Nemotron 3 Nano Omni](https://openrouter.ai/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free) | 100% (18/18) | 100% | 0% | 100% | 0.27s | 5.34s | 97 | 4 |
+| 2 | [NVIDIA: Nemotron 3.5 Super VL](https://openrouter.ai/nvidia/nemotron-3.5-super-vl:free) | 100% (18/18) | 100% | 0% | 100% | 0.44s | 7.49s | 94 | 4 |
+| 3 | [Recursive: Flint 1.1](https://openrouter.ai/recursive/flint-v1.1:free) | 100% (18/18) | 100% | 0% | 100% | 0.99s | 10.52s | 33 | 4 |
+| 4 | [NVIDIA: Nemotron 3.5 Lightning](https://openrouter.ai/nvidia/nemotron-3.5-lightning:free) | 100% (18/18) | 100% | 0% | 100% | 0.41s | 21.71s | 59 | 3 |
+| 5 | [Particle AI: Particle-1](https://openrouter.ai/particle-ai/particle-1:free) | 89% (8/9) | 100% | 11% | 100% | 0.35s | 2.71s | 87 | 3 |
+| 6 | [NVIDIA: Nemotron 3 Ultra](https://openrouter.ai/nvidia/nemotron-3-ultra-550b-a55b:free) | 89% (16/18) | 89% | 0% | 100% | 0.51s | 6.23s | 91 | 4 |
+| 7 | [LiquidAI: LFM3-1.7B](https://openrouter.ai/liquid/lfm-3-1.7b:free) | 83% (15/18) | 88% | 6% | 100% | 0.39s | 7.21s | 262 | 2 |
+| 8 | [Prime Intellect: INTELLECT-4](https://openrouter.ai/prime-intellect/intellect-4:free) | 67% (4/6) | 100% | 33% | 100% | 0.37s | 1.96s | 267 | 3 |
+| 9 | [Z.ai: GLM 5.3](https://openrouter.ai/z-ai/glm-5.3:free) | 27% (3/11) | 100% | 73% | 100% | 4.12s | 8.15s | 43 | 2 |
+| 10 | [Google: Gemma 4 26B A4B](https://openrouter.ai/google/gemma-4-26b-a4b-it:free) | 22% (4/18) | 100% | 78% | n/a | 0.67s | 5.39s | 44 | 1 |
+| 11 | [Google: Gemma 4 31B](https://openrouter.ai/google/gemma-4-31b-it:free) | 22% (4/18) | 100% | 78% | n/a | 0.91s | 7.11s | 33 | 1 |
 
 <!-- LEADERBOARD_END -->
 
